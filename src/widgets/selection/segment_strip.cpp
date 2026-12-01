@@ -196,7 +196,7 @@ bool SegmentStrip(const char* label, const SelectionItems& items, int* index, st
     else
     {
         // The content when it is exactly what was asked for, equal segments otherwise.
-        const bool natural = desc.width == 0.0f && !next.hasWidth && window->DC.ItemWidthStack.Size == 0 && fitsNatural;
+        const bool natural = desc.width == 0.0f && !next.hasWidth && !PushedItemWidthApplies() && fitsNatural;
         float x = track.Min.x;
         for (int i = 0; i < count; ++i)
         {
