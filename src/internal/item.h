@@ -203,6 +203,23 @@ void ApplyNextItemData(const NextItemData& next);
 // (kFill: the available width). Never below 1 pixel.
 float ResolveItemWidth(float optionsWidth, const NextItemData& next, float defaultWidth);
 
+// Pushed item widths that do not apply. A place that lays several items out side by side (a
+// horizontal stack) gives each item the width of its own content, although a width may be pushed
+// for that place as a whole: the control slot of a settings row pushes its width, so that one
+// control fills it. IgnorePushedItemWidths marks the widths pushed so far in the current window
+// as not applying to ResolveItemWidth; widths pushed after the call apply as usual, and so does
+// ImGui::SetNextItemWidth. It returns the mark it replaces; put that back with
+// RestorePushedItemWidths when the place ends. ResetPushedItemWidths drops every mark (EndFrame,
+// for a place that was left open).
+struct PushedWidthMark
+{
+    ImGuiID window = 0;
+    int depth = 0;  // this many widths at the bottom of the window's stack are ignored
+};
+PushedWidthMark IgnorePushedItemWidths();
+void RestorePushedItemWidths(const PushedWidthMark& mark);
+void ResetPushedItemWidths();
+
 // After ImGui::EndGroup around the items of a widget: makes `widgetId` the last item id while
 // none of its parts is active or was just deactivated (EndGroup reports that part's id then),
 // keeping the group's rectangle and status. So the item queries after the call describe the

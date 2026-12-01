@@ -15,6 +15,9 @@ The first public state of the library. There is no tagged release yet.
 - **Widgets:** fourteen families, all ready: buttons, selection, lists, sliders, inputs, pickers,
   navigation, containers, layout, overlays, display, charts, media and composites. Each widget is
   documented under `docs/widgets/`.
+- **Rows with several controls:** a horizontal stack in the control slot of a settings row puts
+  controls side by side at their own widths, for example a switch, its color and a button that
+  opens more options.
 - **Scrolling:** content that scrolls ends before the scrollbar instead of running under it. The
   gutter is `scroll.barInset`, the hovered bar width and the new `scroll.barGap` token. An idle
   scrollbar dims to `scroll.barRestOpacity` instead of hiding.
