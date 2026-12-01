@@ -56,10 +56,9 @@ MediaImageViewRetry& ImageViewLastRetry()
 
 // The box size in pixels: set components resolve as for every widget (rule 6), a component left
 // at 0 follows the image's aspect ratio, and both at 0 take the image's own size.
-ImVec2 ImageViewBoxSize(ImGuiWindow* window, const ImageViewOptions& options, const internal::NextItemData& next,
-                        ImVec2 natural)
+ImVec2 ImageViewBoxSize(const ImageViewOptions& options, const internal::NextItemData& next, ImVec2 natural)
 {
-    const bool widthSet = options.width != 0.0f || next.hasWidth || window->DC.ItemWidthStack.Size > 0;
+    const bool widthSet = options.width != 0.0f || next.hasWidth || internal::PushedItemWidthApplies();
     float width = widthSet ? internal::ResolveItemWidth(options.width, next, kFill) : 0.0f;
     float height = 0.0f;
     if (options.height > 0.0f)
@@ -99,7 +98,7 @@ bool ImageViewImpl(const char* label, const internal::MediaImage& picture, const
     ImVec2 natural = state.natural;
     if (natural.x <= 0.0f || natural.y <= 0.0f)
         natural = ImVec2(Px(t.metrics.controlHeightLarge), Px(t.metrics.controlHeightLarge));
-    const ImVec2 size = ImageViewBoxSize(window, options, next, natural);
+    const ImVec2 size = ImageViewBoxSize(options, next, natural);
     // Whole pixels, so an image shown at its own size is sampled one texel per pixel.
     const ImVec2 origin(std::round(window->DC.CursorPos.x), std::round(window->DC.CursorPos.y));
     window->DC.CursorPos = origin;
