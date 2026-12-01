@@ -4,12 +4,15 @@
 #include "internal/item.h"
 
 #include <algorithm>
+#include <cfloat>
+#include <cstring>
 
 #include "facet/core/anim.h"
 #include "facet/core/draw.h"
 #include "facet/core/scale.h"
 #include "facet/core/theme.h"
 #include "internal/focus.h"
+#include "internal/scope_stack.h"
 
 namespace facet::internal
 {
@@ -220,49 +223,76 @@ void ApplyNextItemData(const NextItemData& next)
 namespace
 {
 
-PushedWidthMark& WidthMark()
+ItemRowState& ItemRow()
 {
-    static PushedWidthMark mark;
-    return mark;
+    static ItemRowState row;
+    return row;
+}
+
+// Widths at the bottom of `window`'s stack that were pushed around the row its items stand in.
+int IgnoredItemWidths(const ImGuiWindow* window)
+{
+    const ItemRowState& row = ItemRow();
+    return row.window == window->ID ? row.ignoredWidths : 0;
+}
+
+// Whether a widget whose default width is `defaultWidth` takes the fill width of the row it stands
+// in: a field (it would fill the available width) that is a direct item of the row.
+bool FillsItemRow(const ImGuiWindow* window, float defaultWidth)
+{
+    const ItemRowState& row = ItemRow();
+    if (defaultWidth != -FLT_MIN || row.fillWidth <= 0.0f || row.window != window->ID || row.scope == nullptr)
+        return false;
+    const char* innermost = InnermostScope();
+    return innermost != nullptr && std::strcmp(innermost, row.scope) == 0;
 }
 
 } // namespace
 
-PushedWidthMark IgnorePushedItemWidths()
+ItemRowState BeginItemRow(
+const char* scope, float fillWidth)
 {
-    PushedWidthMark& mark = WidthMark();
-    const PushedWidthMark previous = mark;
+    ItemRowState& row = ItemRow();
+    const ItemRowState previous = row;
     const ImGuiWindow* window = GImGui->CurrentWindow;
-    mark.window = window != nullptr ? window->ID : 0;
-    mark.depth = window != nullptr ? window->DC.ItemWidthStack.Size : 0;
+    row = ItemRowState{};
+    row.window = window != nullptr ? window->ID : 0;
+    row.ignoredWidths = window != nullptr ? window->DC.ItemWidthStack.Size : 0;
+    row.scope = scope;
+    row.fillWidth = fillWidth;
     return previous;
 }
 
-void RestorePushedItemWidths(const PushedWidthMark& mark)
+ItemRowState PauseItemRow()
 {
-    WidthMark() = mark;
+    ItemRowState& row = ItemRow();
+    const ItemRowState previous = row;
+    row.fillWidth = 0.0f;
+    return previous;
 }
 
-void ResetPushedItemWidths()
+ItemRowState RestoreItemRow(const ItemRowState& previous)
 {
-    WidthMark() = PushedWidthMark{};
+    ItemRowState& row = ItemRow();
+    const ItemRowState ended = row;
+    row = previous;
+    return ended;
+}
+
+void ResetItemRows()
+{
+    ItemRow() = ItemRowState{};
 }
 
 bool PushedItemWidthApplies()
 {
     const ImGuiWindow* window = ImGui::GetCurrentWindowRead();
-    if (window == nullptr)
-        return false;
-    const PushedWidthMark& mark = WidthMark();
-    return window->DC.ItemWidthStack.Size > (mark.window == window->ID ? mark.depth : 0);
+    return window != nullptr && window->DC.ItemWidthStack.Size > IgnoredItemWidths(window);
 }
 
 float ResolveItemWidth(float optionsWidth, const NextItemData& next, float defaultWidth)
 {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
-    // Widths pushed for a place as a whole do not size the items laid out side by side in it.
-    const PushedWidthMark& mark = WidthMark();
-    const int ignored = mark.window == window->ID ? mark.depth : 0;
     const float available = ImGui::GetContentRegionAvail().x;
     // Dear ImGui's meaning of a width in pixels: > 0 as is, < 0 from the right edge.
     const auto fromPixels = [&](float width) { return width < 0.0f ? available + width : width; };
@@ -274,8 +304,17 @@ float ResolveItemWidth(float optionsWidth, const NextItemData& next, float defau
         width = available - Px(-optionsWidth);
     else if (next.hasWidth)
         width = fromPixels(next.width);
-    else if (window->DC.ItemWidthStack.Size > ignored)
+    else if (window->DC.ItemWidthStack.Size > IgnoredItemWidths(window))
         width = fromPixels(window->DC.ItemWidth);
+    else if (FillsItemRow(window, defaultWidth))
+    {
+        // A field that stands directly in a row of items takes its share of the row.
+        ItemRowState& row = ItemRow();
+        width = std::max(1.0f, ImTrunc(row.fillWidth));
+        ++row.fills;
+        row.fillTotal += width;
+        return width;
+    }
     else
         width = fromPixels(defaultWidth);
     return std::max(1.0f, ImTrunc(width));

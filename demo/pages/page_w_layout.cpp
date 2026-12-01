@@ -102,6 +102,17 @@ struct LayoutState
     ImVec4 outlineColor = ImVec4(1.0f, 0.75f, 0.2f, 1.0f);
     bool outlineOptions = false;
     int outlineWidth = 2;
+    bool qualityOn = true;
+    int quality = 1;
+    bool qualityOptions = false;
+    bool volumeOn = true;
+    int volume = 70;
+    bool limitOn = false;
+    int limit = 60;
+    int rangeFrom = 0;
+    int rangeTo = 2;
+    int limitUnit = 0;
+    int morePresses = 0;
     // Stack
     int stackPresses[3] = {};
     float applyRight = 0.0f;
@@ -299,6 +310,47 @@ void SettingsRows(facet::demo::PageCtx& ctx, LayoutState& s)
     facet::EndStack();
     facet::EndSettingsRow();
     Note("Glow %s at %d %%, the action %s.", s.glow ? "on" : "off", s.glowStrength, s.bindOn ? "on" : "off");
+
+    // Fields in such a row: they share what the other controls leave of it.
+    ImGui::Spacing();
+    Paragraph("A field in such a row (a dropdown, a slider, a number) takes the room the other controls leave, "
+              "so a button after it stays in the row; two fields share that room, and a field with a width of "
+              "its own keeps it.");
+    facet::BeginSettingsRow("Quality");
+    facet::BeginStack("##controls", side);
+    facet::Toggle("##on", &s.qualityOn);
+    facet::Dropdown("##value", &s.quality, kSegments);
+    ctx.Probe("layout.multi.dropdown");
+    if (facet::IconButton("Quality options", facet::Icon("settings")))
+        ++s.morePresses;
+    ctx.Probe("layout.multi.after");
+    facet::EndStack();
+    facet::EndSettingsRow();
+
+    facet::BeginSettingsRow("Volume");
+    facet::BeginStack("##controls", side);
+    facet::Toggle("##on", &s.volumeOn);
+    facet::Slider("##value", &s.volume, 0, 100, {.format = "%d %%"});
+    if (facet::IconButton("Volume options", facet::Icon("settings")))
+        ++s.morePresses;
+    facet::EndStack();
+    facet::EndSettingsRow();
+
+    facet::BeginSettingsRow("From and to");
+    facet::BeginStack("##controls", side);
+    facet::Dropdown("##from", &s.rangeFrom, kSegments);
+    facet::Dropdown("##to", &s.rangeTo, kSegments);
+    facet::EndStack();
+    facet::EndSettingsRow();
+
+    facet::BeginSettingsRow("Limit");
+    facet::BeginStack("##controls", side);
+    facet::Checkbox("##on", &s.limitOn);
+    facet::NumberInput("##value", &s.limit, {.width = kKeyFieldWidth});
+    facet::SegmentedControl("##unit", &s.limitUnit, kSegments);
+    facet::EndStack();
+    facet::EndSettingsRow();
+    Note("Quality %s, volume %d %%, options pressed %d time(s).", kSegments[s.quality], s.volume, s.morePresses);
 
     // Controls with a label of their own in front take the same column.
     ImGui::Spacing();

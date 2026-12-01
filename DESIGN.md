@@ -752,7 +752,9 @@ Layout:
   another spacing.sm apart, each at the width of its own content, on the row's line. The main
   control comes first, so the column of main controls stays aligned down a page of rows, and what
   refines it follows; secondary options go behind a Plain icon button in a popover instead of
-  widening the row.
+  widening the row. A field in such a row takes what the other controls leave, so the row ends
+  where the rows around it end and a button after the field stays inside; two fields share that
+  room equally.
 
 Overlays:
 

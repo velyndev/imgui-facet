@@ -10,13 +10,16 @@
 // center or end of the stack's cross size by `align`, from its size in the last frame; in a
 // vertical stack, Stretch pushes the stack width as the item width, so fields fill it. A vertical
 // stack also narrows the window's work rect to its width, so items that fill the available width
-// stop at its edge. In a horizontal stack every item takes the width of its own content, also where
-// a width is pushed around the stack (the control slot of a settings row), so several controls fit
-// side by side in one row. The whole stack is one group: the last item after EndStack.
+// stop at its edge. A horizontal stack is a row of items (item.h): every item takes the width of
+// its own content, also where a width is pushed around the stack (the control slot of a settings
+// row), and its fields, which would each fill the available width, share what the other items
+// leave of the row. So several controls fit side by side in one row. The whole stack is one group:
+// the last item after EndStack.
 
 #include "facet/widgets/layout.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #include <imgui.h>
@@ -24,6 +27,7 @@
 
 #include "core/core_internal.h"
 #include "facet/core/scale.h"
+#include "facet/core/theme.h"
 #include "internal/control.h"
 #include "internal/scope_stack.h"
 #include "internal/state_storage.h"
@@ -44,6 +48,8 @@ struct StackMeasure
     float main[kStackRuns] = {};   // pixels along the main axis
     float cross[kStackRuns] = {};  // pixels across it
     int runs = 0;
+    float fixed = 0.0f;            // a row: what its items took along the main axis, less its fields
+    int fills = 0;                 // a row: its fields (the items that share the rest of its length)
     float scale = 0.0f;
 };
 
@@ -64,8 +70,7 @@ struct StackEntry
     bool runOpen = false;
     ImGuiLayoutType savedLayout = ImGuiLayoutType_Vertical;
     bool pushedWidth = false;
-    bool markedWidths = false;          // a horizontal stack: the widths pushed around it do not size its items
-    internal::PushedWidthMark widthMark;
+    internal::ItemRowState rowBefore;   // the row of items (item.h) this stack replaced or paused
     internal::LayoutWorkRect work;
     StackMeasure measured;   // this frame's sizes
 };
@@ -206,12 +211,25 @@ void BeginStack(const char* id, const StackOptions& options)
         ImGui::PushItemWidth(std::max(1.0f, entry.crossSize));
         entry.pushedWidth = true;
     }
-    // The items of a row take the width of their own content: a width pushed for the place the row
-    // stands in (the control slot of a settings row, so that one control fills it) is not for each.
     if (entry.horizontal)
     {
-        entry.widthMark = internal::IgnorePushedItemWidths();
-        entry.markedWidths = true;
+        // A row of items (item.h): each item takes the width of its own content, and a width pushed
+        // for the place the row stands in (the control slot of a settings row) is not for each. The
+        // fields of the row, which would each fill the available width, share what its other items
+        // leave of its length: the set width, else the room up to the right edge of the layout. The
+        // share comes from the sizes of the last frame; a row seen for the first time gives each
+        // field the narrowest row control, and no field gets less than half of that.
+        const float line = entry.mainSize > 0.0f ? entry.mainSize : std::max(0.0f, window->WorkRect.Max.x - entry.origin.x);
+        const float narrowest = Px(T().layout.minRowControl);
+        float fill = std::min(narrowest, line);
+        if (known.fills > 0)
+            fill = std::max(narrowest * 0.5f, (line - known.fixed) / static_cast<float>(known.fills));
+        entry.rowBefore = internal::BeginItemRow("BeginStack", std::floor(fill));
+    }
+    else
+    {
+        // A column inside a row: its fields fill its own width.
+        entry.rowBefore = internal::PauseItemRow();
     }
     OpenStackRun(entry, known);
 }
@@ -252,8 +270,7 @@ void EndStack()
     if (!entry.active)
         return;
     ImGuiWindow* window = entry.window;
-    if (entry.markedWidths)
-        internal::RestorePushedItemWidths(entry.widthMark);
+    const internal::ItemRowState row = internal::RestoreItemRow(entry.rowBefore);
     if (GImGui->CurrentWindow != window)
     {
         internal::RestoreLayoutWorkRect(entry.work);
@@ -276,6 +293,15 @@ void EndStack()
     ImGui::Dummy(entry.horizontal ? ImVec2(main, cross) : ImVec2(cross, main));
     ImGui::EndGroup();
 
+    if (entry.horizontal)
+    {
+        // What the row's items took less its fields: the runs and the gaps between them.
+        float taken = entry.gap * static_cast<float>(std::max(0, entry.measured.runs - 1));
+        for (int i = 0; i < entry.measured.runs; ++i)
+            taken += entry.measured.main[i];
+        entry.measured.fixed = std::max(0.0f, taken - row.fillTotal);
+        entry.measured.fills = row.fills;
+    }
     entry.measured.scale = Scale();
     internal::GetState<StackMeasure>(entry.id) = entry.measured;
 }
@@ -295,7 +321,7 @@ void ClearStackStack()
         }
     stack.depth = 0;
     stack.overflow = 0;
-    ResetPushedItemWidths();
+    ResetItemRows();
 }
 
 } // namespace internal
