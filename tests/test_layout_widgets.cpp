@@ -410,6 +410,67 @@ TEST_CASE("A horizontal stack that fits its items reports its own size and resto
     CHECK(session.ItemRect("below").Min.x == doctest::Approx(session.ItemRect("stack").Min.x));
 }
 
+TEST_CASE("A horizontal stack in a settings row puts several controls side by side at their own widths")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    bool on = true;
+    bool alone = false;
+    ImVec4 color(0.25f, 0.5f, 1.0f, 1.0f);
+    ImRect slot;
+    session.SetUi([&] {
+        // One control fills the slot's width, as before: the row pushes it.
+        facet::BeginSettingsRow("Alone");
+        facet::Toggle("##on", &alone);
+        session.Track("alone");
+        facet::EndSettingsRow();
+
+        facet::BeginSettingsRow("Several");
+        facet::BeginStack("##controls", {.orientation = facet::Orientation::Horizontal});
+        facet::Toggle("##on", &on);
+        session.Track("toggle");
+        facet::ColorWell("##color", &color);
+        session.Track("color");
+        facet::IconButton("More options", facet::Icon("settings"));
+        session.Track("more");
+        // A width pushed inside the stack is for its items.
+        ImGui::PushItemWidth(123.0f);
+        facet::Button("Wide");
+        session.Track("pushed");
+        ImGui::PopItemWidth();
+        facet::EndStack();
+        facet::EndSettingsRow();
+        slot = facet::internal::LastSettingsRowLayout().control;
+
+        // After the stack the row's own width applies again.
+        facet::BeginSettingsRow("After");
+        facet::Button("Fill");
+        session.Track("after");
+        facet::EndSettingsRow();
+    });
+    session.Frames(3);
+    const ImRect toggle = session.ItemRect("toggle");
+    const ImRect well = session.ItemRect("color");
+    const ImRect more = session.ItemRect("more");
+    const ImRect pushed = session.ItemRect("pushed");
+    const float gap = facet::Px(facet::T().spacing.sm);
+    REQUIRE(slot.GetWidth() > 300.0f);
+    CHECK(session.ItemRect("alone").GetWidth() == doctest::Approx(slot.GetWidth()));
+    // Each control is as wide as its own content, not as the slot.
+    CHECK(toggle.GetWidth() < 80.0f);
+    CHECK(well.GetWidth() < 80.0f);
+    CHECK(more.GetWidth() == doctest::Approx(more.GetHeight()));
+    // They start at the slot, follow one another a gap apart on one line, and stay inside it.
+    CHECK(toggle.Min.x == doctest::Approx(slot.Min.x));
+    CHECK(well.Min.x - toggle.Max.x == doctest::Approx(gap));
+    CHECK(more.Min.x - well.Max.x == doctest::Approx(gap));
+    CHECK(well.GetCenter().y == doctest::Approx(toggle.GetCenter().y));
+    CHECK(more.GetCenter().y == doctest::Approx(toggle.GetCenter().y));
+    CHECK(pushed.Max.x <= slot.Max.x + 0.5f);
+    CHECK(pushed.GetWidth() == doctest::Approx(123.0f));
+    CHECK(session.ItemRect("after").GetWidth() == doctest::Approx(slot.GetWidth()));
+}
+
 TEST_CASE("Stacks nest, leave every stack balanced and report a stray spacer")
 {
     facet::test::Session session;

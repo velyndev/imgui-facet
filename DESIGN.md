@@ -747,6 +747,12 @@ Layout:
   not move.
 - **Flow count chip** is a neutral Badge, so hidden items are counted without looking like a
   control.
+- **Several controls in one row** (a switch with its color, a switch with its key, a color with a
+  button for more options) start at the control column like a single control and follow one
+  another spacing.sm apart, each at the width of its own content, on the row's line. The main
+  control comes first, so the column of main controls stays aligned down a page of rows, and what
+  refines it follows; secondary options go behind a Plain icon button in a popover instead of
+  widening the row.
 
 Overlays:
 

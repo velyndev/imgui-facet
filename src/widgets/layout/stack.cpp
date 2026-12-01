@@ -10,7 +10,9 @@
 // center or end of the stack's cross size by `align`, from its size in the last frame; in a
 // vertical stack, Stretch pushes the stack width as the item width, so fields fill it. A vertical
 // stack also narrows the window's work rect to its width, so items that fill the available width
-// stop at its edge. The whole stack is one group: the last item after EndStack.
+// stop at its edge. In a horizontal stack every item takes the width of its own content, also where
+// a width is pushed around the stack (the control slot of a settings row), so several controls fit
+// side by side in one row. The whole stack is one group: the last item after EndStack.
 
 #include "facet/widgets/layout.h"
 
@@ -62,6 +64,8 @@ struct StackEntry
     bool runOpen = false;
     ImGuiLayoutType savedLayout = ImGuiLayoutType_Vertical;
     bool pushedWidth = false;
+    bool markedWidths = false;          // a horizontal stack: the widths pushed around it do not size its items
+    internal::PushedWidthMark widthMark;
     internal::LayoutWorkRect work;
     StackMeasure measured;   // this frame's sizes
 };
@@ -202,6 +206,13 @@ void BeginStack(const char* id, const StackOptions& options)
         ImGui::PushItemWidth(std::max(1.0f, entry.crossSize));
         entry.pushedWidth = true;
     }
+    // The items of a row take the width of their own content: a width pushed for the place the row
+    // stands in (the control slot of a settings row, so that one control fills it) is not for each.
+    if (entry.horizontal)
+    {
+        entry.widthMark = internal::IgnorePushedItemWidths();
+        entry.markedWidths = true;
+    }
     OpenStackRun(entry, known);
 }
 
@@ -241,6 +252,8 @@ void EndStack()
     if (!entry.active)
         return;
     ImGuiWindow* window = entry.window;
+    if (entry.markedWidths)
+        internal::RestorePushedItemWidths(entry.widthMark);
     if (GImGui->CurrentWindow != window)
     {
         internal::RestoreLayoutWorkRect(entry.work);
@@ -282,6 +295,7 @@ void ClearStackStack()
         }
     stack.depth = 0;
     stack.overflow = 0;
+    ResetPushedItemWidths();
 }
 
 } // namespace internal

@@ -62,6 +62,8 @@ const char* const kTags[kFlowTags] = {"Tag",          "A longer tag", "Short",  
                                       "Tag nine",     "Tag 10",       "Last but one", "Last tag"};
 const char* const kFlowLines[] = {"No limit", "One line", "Two lines"};
 const char* const kFlowAligns[] = {"Start", "Center", "End", "Stretch"};
+// Several controls in one row: the width of the key field beside its switch, in units.
+constexpr float kKeyFieldWidth = 160.0f;
 // List and detail: placeholder entries, and the narrow region's share of the Regular breakpoint.
 constexpr int kEntries = 6;
 constexpr float kNarrowShare = 0.75f;
@@ -90,6 +92,16 @@ struct LayoutState
     float largeTextTop = 0.0f;      // where the Large button draws its text
     bool largeStacked = false;      // the Large row is too narrow for label and control on one line
     bool narrowStacked = false;     // the rows in the narrow card stack
+    // Several controls in one row
+    bool glow = true;
+    ImVec4 glowColor = ImVec4(0.25f, 0.55f, 1.0f, 1.0f);
+    bool glowOptions = false;
+    int glowStrength = 60;
+    bool bindOn = false;
+    facet::Keybind bind;
+    ImVec4 outlineColor = ImVec4(1.0f, 0.75f, 0.2f, 1.0f);
+    bool outlineOptions = false;
+    int outlineWidth = 2;
     // Stack
     int stackPresses[3] = {};
     float applyRight = 0.0f;
@@ -241,6 +253,52 @@ void SettingsRows(facet::demo::PageCtx& ctx, LayoutState& s)
     facet::Toggle("##value", &off);
     facet::EndSettingsRow();
     ImGui::EndDisabled();
+
+    // Several controls in one row: a horizontal stack in the control slot.
+    ImGui::Spacing();
+    Paragraph("A row holds several controls when a horizontal stack sits in its control slot: a switch with its "
+              "color and a button for more options, a switch with its key, a color with its options. The names "
+              "and values are placeholders.");
+    const facet::StackOptions side{.orientation = facet::Orientation::Horizontal, .align = facet::LayoutAlign::Center};
+    facet::BeginSettingsRow("Glow", {.description = "On or off, its color, and more in a popover."});
+    facet::BeginStack("##controls", side);
+    facet::Toggle("##on", &s.glow);
+    ctx.Probe("layout.multi.toggle");
+    facet::ColorWell("##color", &s.glowColor, {.alpha = true});
+    ctx.Probe("layout.multi.color");
+    if (facet::IconButton("More options", facet::Icon("settings")))
+        s.glowOptions = !s.glowOptions;
+    ctx.Probe("layout.multi.more");
+    if (facet::BeginPopover("options", &s.glowOptions, {.width = 240.0f}))
+    {
+        facet::Slider("Strength", &s.glowStrength, 0, 100, {.format = "%d %%"});
+        ctx.Probe("layout.multi.strength");
+        facet::EndPopover();
+    }
+    facet::EndStack();
+    facet::EndSettingsRow();
+
+    facet::BeginSettingsRow("Placeholder action");
+    facet::BeginStack("##controls", side);
+    facet::Toggle("##on", &s.bindOn);
+    facet::KeybindCapture("##key", &s.bind, {.width = kKeyFieldWidth});
+    ctx.Probe("layout.multi.key");
+    facet::EndStack();
+    facet::EndSettingsRow();
+
+    facet::BeginSettingsRow("Outline");
+    facet::BeginStack("##controls", side);
+    facet::ColorWell("##color", &s.outlineColor);
+    if (facet::IconButton("Outline options", facet::Icon("settings")))
+        s.outlineOptions = !s.outlineOptions;
+    if (facet::BeginPopover("options", &s.outlineOptions, {.width = 240.0f}))
+    {
+        facet::Slider("Width", &s.outlineWidth, 1, 8);
+        facet::EndPopover();
+    }
+    facet::EndStack();
+    facet::EndSettingsRow();
+    Note("Glow %s at %d %%, the action %s.", s.glow ? "on" : "off", s.glowStrength, s.bindOn ? "on" : "off");
 
     // Controls with a label of their own in front take the same column.
     ImGui::Spacing();
@@ -717,6 +775,22 @@ FACET_DEMO_SELFTEST("layout")
         return s.largeStacked ? s.largeLabelTop < s.largeTextTop : std::fabs(s.largeLabelTop - s.largeTextTop) < 0.5f;
     });
     test.Expect("the rows of the narrow card stack their control", [] { return State().narrowStacked; });
+    // Several controls in one row: each takes its own clicks, and the options button opens its popover.
+    test.Do([] {
+        LayoutState& s = State();
+        s.glow = true;
+        s.glowOptions = false;
+    });
+    test.Reveal("layout.multi.toggle");
+    test.Click("layout.multi.toggle");
+    test.Expect("the switch of a row with several controls flips", [] { return !State().glow; });
+    test.Click("layout.multi.more");
+    test.Expect("the options button beside it opens its popover", [] { return State().glowOptions; });
+    test.ExpectVisible("layout.multi.strength");
+    test.KeyPress(ImGuiKey_Escape);
+    test.Expect("Escape closes the popover", [] { return !State().glowOptions; });
+    test.Click("layout.multi.toggle");
+    test.Expect("and the switch still takes its click", [] { return State().glow; });
     // Controls with their own label: a click just past the label column lands on each control, the
     // start of the slider's track included, whatever the label says.
     {

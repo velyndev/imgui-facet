@@ -217,9 +217,43 @@ void ApplyNextItemData(const NextItemData& next)
     GImGui->NextItemData = next.data;
 }
 
+namespace
+{
+
+PushedWidthMark& WidthMark()
+{
+    static PushedWidthMark mark;
+    return mark;
+}
+
+} // namespace
+
+PushedWidthMark IgnorePushedItemWidths()
+{
+    PushedWidthMark& mark = WidthMark();
+    const PushedWidthMark previous = mark;
+    const ImGuiWindow* window = GImGui->CurrentWindow;
+    mark.window = window != nullptr ? window->ID : 0;
+    mark.depth = window != nullptr ? window->DC.ItemWidthStack.Size : 0;
+    return previous;
+}
+
+void RestorePushedItemWidths(const PushedWidthMark& mark)
+{
+    WidthMark() = mark;
+}
+
+void ResetPushedItemWidths()
+{
+    WidthMark() = PushedWidthMark{};
+}
+
 float ResolveItemWidth(float optionsWidth, const NextItemData& next, float defaultWidth)
 {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
+    // Widths pushed for a place as a whole do not size the items laid out side by side in it.
+    const PushedWidthMark& mark = WidthMark();
+    const int ignored = mark.window == window->ID ? mark.depth : 0;
     const float available = ImGui::GetContentRegionAvail().x;
     // Dear ImGui's meaning of a width in pixels: > 0 as is, < 0 from the right edge.
     const auto fromPixels = [&](float width) { return width < 0.0f ? available + width : width; };
@@ -231,7 +265,7 @@ float ResolveItemWidth(float optionsWidth, const NextItemData& next, float defau
         width = available - Px(-optionsWidth);
     else if (next.hasWidth)
         width = fromPixels(next.width);
-    else if (window->DC.ItemWidthStack.Size > 0)
+    else if (window->DC.ItemWidthStack.Size > ignored)
         width = fromPixels(window->DC.ItemWidth);
     else
         width = fromPixels(defaultWidth);

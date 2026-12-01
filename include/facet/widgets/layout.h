@@ -60,8 +60,11 @@ struct StackOptions
 
 // Lays out the items submitted until EndStack in a row or a column with the gap between them.
 // StackSpacer takes the free space, so items after it move to the end; centering and spacers
-// use the item sizes of the last frame, kept under the id. EndStack is always called; the
-// stack is the last item after it.
+// use the item sizes of the last frame, kept under the id. In a horizontal stack every Facet
+// control takes the width of its own content, also inside the control slot of a settings row
+// (which otherwise makes its one control fill the slot): that is how a row holds several
+// controls, a switch beside a color well beside a button for more options. EndStack is always
+// called; the stack is the last item after it.
 void BeginStack(const char* id, const StackOptions& options = {});
 // Flexible space inside a stack; several spacers share the free space equally.
 void StackSpacer();
@@ -295,7 +298,8 @@ struct SettingsRowOptions
 // A label column and a control column within the available width (also in a table cell),
 // laid out by LayoutLabeledRow: the control follows the label, or sits under it when the row is
 // too narrow. Pushes the label on the id stack until EndSettingsRow, so the control can use
-// "##value". EndSettingsRow is always called; the row is the last item after it.
+// "##value". One control fills the control column; for several side by side, put a horizontal
+// BeginStack in it. EndSettingsRow is always called; the row is the last item after it.
 void BeginSettingsRow(const char* label, const SettingsRowOptions& options = {});
 void EndSettingsRow();
 

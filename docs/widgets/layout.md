@@ -37,7 +37,10 @@ any item works inside, stock or Facet:
   window's work rect to that width, so items that fill the available width stop at its edge.
 - Horizontal: the window switches to Dear ImGui's horizontal layout type (as a menu bar does), so
   each item follows the previous one on the line with the gap between them; the vertical layout
-  comes back at `EndStack`. `width` 0 fits the items. The layout type holds for everything inside,
+  comes back at `EndStack`. `width` 0 fits the items. Every Facet control inside takes the width of
+  its own content (its `width` option, `ImGui::SetNextItemWidth` and a width pushed inside the stack
+  still apply): a width pushed around the stack does not, so a horizontal stack in the control slot
+  of a settings row puts several controls side by side. The layout type holds for everything inside,
   so content that puts several items one under the other (a settings row, a card) goes into a
   vertical stack nested in the row.
 - `gap`: `Gap::None` 0, `Tight` `spacing.xs`, `Item` `spacing.sm` (the window's own item spacing),
@@ -269,6 +272,11 @@ the control (whatever the caller submits between Begin and End) in the rest of t
   line and the control takes the whole width under it.
 - The control slot pushes its width as the item width and narrows the window's work rect, so Facet
   fields and stock items with a width of `-FLT_MIN` fill the slot and stop before the reset button.
+- Several controls in one row (a switch with its color, a switch with its key, a color with a
+  button for more options): put a horizontal `BeginStack` in the slot. Each control then takes the
+  width of its own content and they follow one another on the row's line; a control with
+  `width = kFill` takes the rest of the slot, and `StackSpacer()` in a stack with `width = kFill`
+  moves what follows it to the slot's end. See the usage examples.
 - Baseline: the label is drawn in the text style of the control and on the line of the control's
   text. The row measures the height of its control (the last item of the slot, when it starts at the
   slot's top) and keeps it under its id; when it is the height of the Small, Regular or Large
@@ -403,6 +411,33 @@ if (facet::BeginDependentGroup("shadow options", shadows))
         strength = kDefaultStrength;
     facet::EndDependentGroup();
 }
+```
+
+Several controls in one row: a switch, its color and a button that opens more options in a
+popover. The stack sits in the row's control slot, and each control keeps its own id under the
+row's label:
+
+```cpp
+facet::BeginSettingsRow("Glow");
+facet::BeginStack("##controls", {.orientation = facet::Orientation::Horizontal});
+facet::Toggle("##on", &glow);
+facet::ColorWell("##color", &glowColor, {.alpha = true});
+if (facet::IconButton("More options", facet::Icon("settings")))
+    optionsOpen = !optionsOpen;
+if (facet::BeginPopover("options", &optionsOpen))            // points at the button before it
+{
+    facet::Slider("Strength", &strength, 0, 100);
+    facet::EndPopover();
+}
+facet::EndStack();
+facet::EndSettingsRow();
+
+facet::BeginSettingsRow("Push to talk");
+facet::BeginStack("##controls", {.orientation = facet::Orientation::Horizontal});
+facet::Toggle("##on", &talk);
+facet::KeybindCapture("##key", &talkKey, {.width = 160.0f});  // without a width it takes the rest
+facet::EndStack();
+facet::EndSettingsRow();
 ```
 
 A split view whose ratio the app keeps (and saves) itself:
