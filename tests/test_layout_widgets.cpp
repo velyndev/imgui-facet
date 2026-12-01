@@ -6,7 +6,11 @@
 
 #include <cfloat>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <functional>
+#include <string>
+#include <vector>
 
 #include <doctest/doctest.h>
 #include <imgui.h>
@@ -469,6 +473,255 @@ TEST_CASE("A horizontal stack in a settings row puts several controls side by si
     CHECK(pushed.Max.x <= slot.Max.x + 0.5f);
     CHECK(pushed.GetWidth() == doctest::Approx(123.0f));
     CHECK(session.ItemRect("after").GetWidth() == doctest::Approx(slot.GetWidth()));
+}
+
+TEST_CASE("Every kind of control stands between a switch and a button in one row without leaving the row")
+{
+    facet::test::SessionOptions display;
+    display.displaySize = ImVec2(900.0f, 2600.0f);
+    facet::test::Session session(display);
+    REQUIRE(session.Ready());
+    static const char* const kChoices[] = {"First", "Second", "Third"};
+    static const facet::UnitItem kUnits[] = {{"ms", 0.001}, {"s", 1.0}};
+    bool on = true;
+    bool check = false;
+    bool checks[3] = {true, false, false};
+    int choice = 0;
+    int number = 5;
+    int rating = 3;
+    int unit = 1;
+    float amount = 0.5f;
+    float low = 0.2f;
+    float high = 0.8f;
+    float angle = 0.0f;
+    double seconds = 90.0;
+    double unitValue = 1.0;
+    std::uint32_t hex = 0xABCDEF;
+    std::string text;
+    std::string path;
+    ImVec4 color(0.25f, 0.5f, 1.0f, 1.0f);
+    ImVec2 vector(1.0f, 2.0f);
+    ImVec2 size(1920.0f, 1080.0f);
+    facet::Keybind bind;
+    facet::BindMode mode{};
+    facet::Date date;
+    date.year = 2026;
+    facet::TimeOfDay time;
+    facet::Icon icon;
+
+    struct Case
+    {
+        const char* name;
+        std::function<void()> submit;
+    };
+    const std::vector<Case> cases = {
+        {"Checkbox", [&] { facet::Checkbox("##w", &check); }},
+        {"ColorWell", [&] { facet::ColorWell("##w", &color); }},
+        {"ColorWell with hex", [&] { facet::ColorWell("##w", &color, {.showHex = true}); }},
+        {"Button", [&] { facet::Button("Press"); }},
+        {"IconButton", [&] { facet::IconButton("Details", facet::Icon("info")); }},
+        {"CopyButton", [&] { facet::CopyButton("Copy", "placeholder"); }},
+        {"Link", [&] { facet::Link("Open"); }},
+        {"SegmentedControl", [&] { facet::SegmentedControl("##w", &choice, kChoices); }},
+        {"CycleSelector", [&] { facet::CycleSelector("##w", &choice, kChoices); }},
+        {"KeybindModeSelector", [&] { facet::KeybindModeSelector("##w", &mode); }},
+        {"Chip", [&] { facet::Chip("Chip"); }},
+        {"Rating", [&] { facet::Rating("##w", &rating); }},
+        {"Badge", [&] { facet::Badge("New"); }},
+        {"StatusPill", [&] { facet::StatusPill("Online"); }},
+        {"KeyCap", [&] { facet::KeyCap(ImGuiMod_Ctrl | ImGuiKey_K); }},
+        {"Spinner", [&] { facet::Spinner("Loading"); }},
+        {"AnglePicker", [&] { facet::AnglePicker("##w", &angle); }},
+        {"Knob", [&] { facet::Knob("##w", &amount, 0.0f, 1.0f); }},
+        {"KeybindCapture", [&] { facet::KeybindCapture("##w", &bind); }},
+        {"Dropdown", [&] { facet::Dropdown("##w", &choice, kChoices); }},
+        {"MultiDropdown", [&] { facet::MultiDropdown("##w", checks, kChoices); }},
+        {"Slider", [&] { facet::Slider("##w", &amount, 0.0f, 1.0f); }},
+        {"RangeSlider", [&] { facet::RangeSlider("##w", &low, &high, 0.0f, 1.0f); }},
+        {"SliderWithInput", [&] { facet::SliderWithInput("##w", &amount, 0.0f, 1.0f); }},
+        {"NumberInput", [&] { facet::NumberInput("##w", &number); }},
+        {"DragNumber", [&] { facet::DragNumber("##w", &amount); }},
+        {"TextField", [&] { facet::TextField("##w", &text); }},
+        {"SearchField", [&] { facet::SearchField("##w", &text); }},
+        {"SecureField", [&] { facet::SecureField("##w", &text); }},
+        {"Autocomplete", [&] { facet::Autocomplete("##w", &text, kChoices); }},
+        {"HexInput", [&] { facet::HexInput("##w", &hex); }},
+        {"DurationInput", [&] { facet::DurationInput("##w", &seconds); }},
+        {"UnitInput", [&] { facet::UnitInput("##w", &unitValue, &unit, kUnits); }},
+        {"VectorInput", [&] { facet::VectorInput("##w", &vector); }},
+        {"SizeInput", [&] { facet::SizeInput("##w", &size); }},
+        {"PathField", [&] { facet::PathField("##w", &path); }},
+        {"DatePicker", [&] { facet::DatePicker("##w", &date); }},
+        {"TimePicker", [&] { facet::TimePicker("##w", &time); }},
+        {"IconPicker", [&] { facet::IconPicker("##w", &icon); }},
+        {"ProgressBar", [&] { facet::ProgressBar("##w", 0.4f); }},
+    };
+    std::vector<ImRect> slots(cases.size());
+    session.SetUi([&] {
+        for (std::size_t i = 0; i < cases.size(); ++i)
+        {
+            const std::string name = cases[i].name;
+            facet::BeginSettingsRow(cases[i].name);
+            facet::BeginStack("##controls", {.orientation = facet::Orientation::Horizontal});
+            facet::Toggle("##on", &on);
+            session.Track(name + ".switch");
+            cases[i].submit();
+            session.Track(name + ".control");
+            facet::IconButton("More options", facet::Icon("settings"));
+            session.Track(name + ".more");
+            facet::EndStack();
+            facet::EndSettingsRow();
+            slots[i] = facet::internal::LastSettingsRowLayout().control;
+        }
+    });
+    session.Frames(4);
+    const float gap = facet::Px(facet::T().spacing.sm);
+    for (std::size_t i = 0; i < cases.size(); ++i)
+    {
+        const std::string name = cases[i].name;
+        CAPTURE(name);
+        const ImRect toggle = session.ItemRect(name + ".switch");
+        const ImRect control = session.ItemRect(name + ".control");
+        const ImRect more = session.ItemRect(name + ".more");
+        // One after the other, a gap apart, and nothing past the end of the row's control slot.
+        CHECK(std::fabs(control.Min.x - (toggle.Max.x + gap)) <= 1.0f);
+        CHECK(std::fabs(more.Min.x - (control.Max.x + gap)) <= 1.0f);
+        CHECK(more.Max.x <= slots[i].Max.x + 0.5f);
+        CHECK(control.GetWidth() >= 16.0f);
+        // The switch and the button share the line; the control is centered on it, or starts at
+        // its top when it is taller than a control.
+        CHECK(std::fabs(more.GetCenter().y - toggle.GetCenter().y) <= 1.0f);
+        const bool centered = std::fabs(control.GetCenter().y - toggle.GetCenter().y) <= 1.0f;
+        const bool fromTop = std::fabs(control.Min.y - toggle.Min.y) <= 1.0f;
+        CHECK((centered || fromTop));
+    }
+}
+
+TEST_CASE("In a row, a segmented control keeps its labels whole and a link stands on the text line")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    static const char* const kChoices[] = {"First", "A longer second", "Third"};
+    static const char* const kFirst[] = {"First"};
+    bool on = true;
+    int choice = 0;
+    int single = 0;
+    float alone = 0.0f;
+    float firstWidth = 0.0f;
+    session.SetUi([&] {
+        // The same control on a line of its own, at the width of its content, and its first
+        // segment by itself.
+        facet::SegmentedControl("##alone", &single, kChoices);
+        alone = ImGui::GetItemRectSize().x;
+        facet::SegmentedControl("##first", &single, kFirst);
+        firstWidth = ImGui::GetItemRectSize().x;
+
+        facet::BeginSettingsRow("Several");
+        facet::BeginStack("##controls", {.orientation = facet::Orientation::Horizontal});
+        facet::Toggle("##on", &on);
+        session.Track("switch");
+        facet::SegmentedControl("##choice", &choice, kChoices);
+        session.Track("segments");
+        facet::Button("Press");
+        session.Track("button");
+        facet::Link("Open");
+        session.Track("link");
+        facet::EndStack();
+        facet::EndSettingsRow();
+    });
+    session.Frames(3);
+    // The link's text sits on the line of the button's text: both are centered on the control.
+    const ImRect button = session.ItemRect("button");
+    const ImRect link = session.ItemRect("link");
+    CHECK(std::fabs(link.GetCenter().y - button.GetCenter().y) <= 1.0f);
+    // The segments are as wide as their labels need, as outside a row, not equal shares of the
+    // control: a click right after the short first segment lands on the long second one.
+    const ImRect segments = session.ItemRect("segments");
+    CHECK(segments.GetWidth() == doctest::Approx(alone));
+    const float equalShare = segments.GetWidth() / 3.0f;
+    REQUIRE(firstWidth < equalShare - 8.0f);
+    session.Click(ImVec2(segments.Min.x + (firstWidth + equalShare) * 0.5f, segments.GetCenter().y));
+    CHECK(choice == 1);
+}
+
+TEST_CASE("Controls of different heights are centered on one line when spacers separate them")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    bool on = true;
+    float amount = 0.5f;
+    session.SetUi([&] {
+        facet::BeginSettingsRow("Dial");
+        facet::BeginStack("##controls", {.orientation = facet::Orientation::Horizontal, .align = facet::LayoutAlign::Center});
+        facet::Toggle("##on", &on);
+        session.Track("switch");
+        facet::StackSpacer();
+        facet::Knob("##amount", &amount, 0.0f, 1.0f);
+        session.Track("knob");
+        facet::StackSpacer();
+        facet::IconButton("More options", facet::Icon("settings"));
+        session.Track("more");
+        facet::EndStack();
+        facet::EndSettingsRow();
+    });
+    session.Frames(3);
+    const ImRect toggle = session.ItemRect("switch");
+    const ImRect knob = session.ItemRect("knob");
+    const ImRect more = session.ItemRect("more");
+    const float gap = facet::Px(facet::T().spacing.sm);
+    REQUIRE(knob.GetHeight() > toggle.GetHeight() + 8.0f);
+    CHECK(std::fabs(toggle.GetCenter().y - knob.GetCenter().y) <= 1.0f);
+    CHECK(std::fabs(more.GetCenter().y - knob.GetCenter().y) <= 1.0f);
+    // Without a set width a spacer takes no room: the controls stay one gap apart.
+    CHECK(std::fabs(knob.Min.x - (toggle.Max.x + gap)) <= 1.0f);
+    CHECK(std::fabs(more.Min.x - (knob.Max.x + gap)) <= 1.0f);
+}
+
+TEST_CASE("The fields of a row share what its other controls leave, and the row ends where its slot ends")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    static const char* const kChoices[] = {"First", "Second", "Third"};
+    bool on = true;
+    int choice = 0;
+    float amount = 0.5f;
+    ImRect slot;
+    session.SetUi([&] {
+        facet::BeginSettingsRow("Shared");
+        facet::BeginStack("##controls", {.orientation = facet::Orientation::Horizontal});
+        facet::Toggle("##on", &on);
+        session.Track("switch");
+        facet::Dropdown("##choice", &choice, kChoices);
+        session.Track("dropdown");
+        facet::Slider("##amount", &amount, 0.0f, 1.0f);
+        session.Track("slider");
+        facet::IconButton("More options", facet::Icon("settings"));
+        session.Track("more");
+        facet::EndStack();
+        facet::EndSettingsRow();
+        slot = facet::internal::LastSettingsRowLayout().control;
+
+        // A field with a width of its own keeps it, and the other field takes the rest.
+        facet::BeginSettingsRow("One set");
+        facet::BeginStack("##controls", {.orientation = facet::Orientation::Horizontal});
+        facet::Dropdown("##choice", &choice, kChoices, {.width = 120.0f});
+        session.Track("set");
+        facet::Slider("##amount", &amount, 0.0f, 1.0f);
+        session.Track("rest");
+        facet::EndStack();
+        facet::EndSettingsRow();
+    });
+    session.Frames(4);
+    const float gap = facet::Px(facet::T().spacing.sm);
+    const ImRect dropdown = session.ItemRect("dropdown");
+    const ImRect slider = session.ItemRect("slider");
+    const ImRect more = session.ItemRect("more");
+    CHECK(std::fabs(dropdown.GetWidth() - slider.GetWidth()) <= 1.0f);
+    CHECK(dropdown.GetWidth() > 100.0f);
+    CHECK(std::fabs(more.Max.x - slot.Max.x) <= 2.0f);
+    CHECK(std::fabs(slider.Min.x - (dropdown.Max.x + gap)) <= 1.0f);
+    CHECK(session.ItemRect("set").GetWidth() == doctest::Approx(120.0f));
+    CHECK(std::fabs(session.ItemRect("rest").Max.x - slot.Max.x) <= 2.0f);
 }
 
 TEST_CASE("Stacks nest, leave every stack balanced and report a stray spacer")

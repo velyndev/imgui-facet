@@ -203,24 +203,36 @@ void ApplyNextItemData(const NextItemData& next);
 // (kFill: the available width). Never below 1 pixel.
 float ResolveItemWidth(float optionsWidth, const NextItemData& next, float defaultWidth);
 
-// Pushed item widths that do not apply. A place that lays several items out side by side (a
-// horizontal stack) gives each item the width of its own content, although a width may be pushed
-// for that place as a whole: the control slot of a settings row pushes its width, so that one
-// control fills it. IgnorePushedItemWidths marks the widths pushed so far in the current window
-// as not applying to ResolveItemWidth; widths pushed after the call apply as usual, and so does
-// ImGui::SetNextItemWidth. It returns the mark it replaces; put that back with
-// RestorePushedItemWidths when the place ends. ResetPushedItemWidths drops every mark (EndFrame,
-// for a place that was left open).
-struct PushedWidthMark
+// A row of items: a place that lays its items out side by side (a horizontal stack) sizes them
+// differently from the column around it.
+//   - A width pushed for the place as a whole does not apply to each item: the control slot of a
+//     settings row pushes its width so that one control fills it. Widths pushed inside the row
+//     apply as usual, and so do a widget's own width and ImGui::SetNextItemWidth.
+//   - A widget that would take the whole available width (a field, whose default width is kFill)
+//     takes `fillWidth` pixels instead while it is a direct item of the row, so that the fields of
+//     a row share the room its other items leave. The row counts them and what they took, and the
+//     place works the share out for the next frame.
+// BeginItemRow starts a row in the current window and returns the state it replaces. `scope` is
+// the name of the place's scope (scope_stack.h): only while it is the innermost open scope is a
+// widget a direct item of the row, so a field inside a card that stands in the row fills the card.
+// PauseItemRow is for a column nested in a row (a vertical stack): no fill width while it lasts.
+// RestoreItemRow puts a returned state back and returns the one that was current, with its counts.
+// ResetItemRows drops every row (EndFrame, for a place that was left open).
+struct ItemRowState
 {
     ImGuiID window = 0;
-    int depth = 0;  // this many widths at the bottom of the window's stack are ignored
+    int ignoredWidths = 0;        // this many widths at the bottom of the window's stack do not apply
+    const char* scope = nullptr;  // the scope whose direct items take fillWidth
+    float fillWidth = 0.0f;       // pixels; 0: fields fill the available width as anywhere else
+    int fills = 0;                // widgets that took fillWidth so far
+    float fillTotal = 0.0f;       // pixels they took together
 };
-PushedWidthMark IgnorePushedItemWidths();
-void RestorePushedItemWidths(const PushedWidthMark& mark);
-void ResetPushedItemWidths();
+ItemRowState BeginItemRow(const char* scope, float fillWidth);
+ItemRowState PauseItemRow();
+ItemRowState RestoreItemRow(const ItemRowState& previous);
+void ResetItemRows();
 // Whether a width pushed with ImGui::PushItemWidth applies to the next widget of the current
-// window: one is pushed, and it is not below the mark.
+// window: one is pushed, and it was not pushed around the row the widget stands in.
 bool PushedItemWidthApplies();
 
 // After ImGui::EndGroup around the items of a widget: makes `widgetId` the last item id while

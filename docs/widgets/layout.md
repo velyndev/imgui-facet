@@ -40,7 +40,14 @@ any item works inside, stock or Facet:
   comes back at `EndStack`. `width` 0 fits the items. Every Facet control inside takes the width of
   its own content (its `width` option, `ImGui::SetNextItemWidth` and a width pushed inside the stack
   still apply): a width pushed around the stack does not, so a horizontal stack in the control slot
-  of a settings row puts several controls side by side. The layout type holds for everything inside,
+  of a settings row puts several controls side by side. A field (a dropdown, a slider, a text or
+  number field, a progress bar: what would fill the available width on a line of its own) takes
+  what the other items leave of the row, up to the stack's `width` or the right edge of the layout,
+  so an item after it stays in the row; several fields share that room equally, and none gets less
+  than half of `layout.minRowControl`. The share comes from the sizes of the last frame. Items
+  stand on one line from its top, with text on the line's text baseline; items of different
+  heights (a switch beside a knob) are centered on one another with `align = Center` and a
+  `StackSpacer()` between them. The layout type holds for everything inside,
   so content that puts several items one under the other (a settings row, a card) goes into a
   vertical stack nested in the row.
 - `gap`: `Gap::None` 0, `Tight` `spacing.xs`, `Item` `spacing.sm` (the window's own item spacing),
@@ -274,9 +281,11 @@ the control (whatever the caller submits between Begin and End) in the rest of t
   fields and stock items with a width of `-FLT_MIN` fill the slot and stop before the reset button.
 - Several controls in one row (a switch with its color, a switch with its key, a color with a
   button for more options): put a horizontal `BeginStack` in the slot. Each control then takes the
-  width of its own content and they follow one another on the row's line; a control with
-  `width = kFill` takes the rest of the slot, and `StackSpacer()` in a stack with `width = kFill`
-  moves what follows it to the slot's end. See the usage examples.
+  width of its own content and they follow one another on the row's line; a field among them (a
+  dropdown, a slider, a number) takes the rest of the slot, and `StackSpacer()` in a stack with
+  `width = kFill` moves what follows it to the slot's end. A unit test puts forty controls in such
+  a row, each between a switch and a button, and checks that none leaves the slot or the line. See
+  the usage examples.
 - Baseline: the label is drawn in the text style of the control and on the line of the control's
   text. The row measures the height of its control (the last item of the slot, when it starts at the
   slot's top) and keeps it under its id; when it is the height of the Small, Regular or Large

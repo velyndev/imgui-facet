@@ -63,8 +63,9 @@ struct StackOptions
 // use the item sizes of the last frame, kept under the id. In a horizontal stack every Facet
 // control takes the width of its own content, also inside the control slot of a settings row
 // (which otherwise makes its one control fill the slot): that is how a row holds several
-// controls, a switch beside a color well beside a button for more options. EndStack is always
-// called; the stack is the last item after it.
+// controls, a switch beside a color well beside a button for more options. A field among them (a
+// dropdown, a slider) takes what the others leave of the row, and several fields share it.
+// EndStack is always called; the stack is the last item after it.
 void BeginStack(const char* id, const StackOptions& options = {});
 // Flexible space inside a stack; several spacers share the free space equally.
 void StackSpacer();
