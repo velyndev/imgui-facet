@@ -61,7 +61,7 @@ struct ColorWellOptions
     bool showHex = false;               // the #RRGGBB(AA) text after the swatch
     std::span<const ImVec4> swatches = {};  // read during the call; offered in the popover
     ControlSize size = ControlSize::Inherit;
-    float width = 0.0f;                 // units; 0 fits the swatch (and the hex text)
+    float width = 0.0f;                 // units; 0 fits the swatch (and the hex text), also in a settings row
     bool readOnly = false;
     bool mixed = false;                 // a striped swatch until the first edit
     const char* error = nullptr;

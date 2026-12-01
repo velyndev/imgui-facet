@@ -825,6 +825,9 @@ Color pickers:
   state.
 - **Swatch names** show as the swatch's tooltip on hover and on keyboard focus, so a keyboard user
   learns what a swatch stands for as a pointer user does.
+- **Color well size.** The well's frame is as wide as its swatch (and its hex text), in a settings
+  row as beside other controls: a swatch stretched into a row-wide field looks like a text field
+  with nothing in it. A caller that wants the wide field sets a width.
 - **Mixed color well** shows diagonal labelTertiary stripes over fill[2]: a value that is not one
   color.
 - **Wheel mode** puts hue 0 at the top and keeps the triangle fixed (hue right, white lower left,

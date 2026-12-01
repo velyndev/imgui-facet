@@ -77,7 +77,14 @@ bool ColorWell(const char* label, ImVec4* color, const ColorWellOptions& options
     const float width = std::round(internal::ResolveItemWidth(options.width, next, natural.width + content));
     const internal::FrontLabel front = internal::MeasureFrontLabel(label, m.size, width, fit);
     const ImVec2 origin(std::round(window->DC.CursorPos.x), std::round(window->DC.CursorPos.y));
-    const ImRect frame(origin.x + std::round(front.width), origin.y, origin.x + width, origin.y + m.height);
+    // A width set for the well (its option, SetNextItemWidth) is the frame's. A width the well only
+    // inherits from its place (a settings row pushes the width of its control slot) is the room it
+    // stands in: the frame keeps to the swatch and the hex text, so a well alone in a row is the
+    // same small well as one beside other controls.
+    const bool ownWidth = options.width != 0.0f || next.hasWidth;
+    const float frameLeft = origin.x + std::round(front.width);
+    const float frameRight = ownWidth ? origin.x + width : std::min(origin.x + width, frameLeft + content);
+    const ImRect frame(frameLeft, origin.y, frameRight, origin.y + m.height);
 
     ImGui::BeginGroup();
     ImGui::ItemSize(ImVec2(width, m.height));
@@ -259,8 +266,10 @@ bool ColorWell(const char* label, ImVec4* color, const ColorWellOptions& options
     internal::CutTextTooltip(id, ImRect(origin, ImVec2(origin.x + width, origin.y + m.height)), item.hovered,
                              item.focusVisible, label, labelEnd, front.shown.truncated);
     const internal::ControlMessage message = internal::PickControlMessage(options.error, options.helpText);
+    // The message has the room of the whole well, also where the frame is narrower than that.
     if (message.IsSet())
-        internal::DrawControlMessage(message, ImVec2(frame.Min.x, frame.Max.y), frame.GetWidth(), item.disabled, id, frame);
+        internal::DrawControlMessage(message, ImVec2(frame.Min.x, frame.Max.y), origin.x + width - frame.Min.x,
+                                     item.disabled, id, frame);
     ImGui::EndGroup();
     internal::FinishWidgetGroup(id);
     // Marked on the whole well once its group is closed: the picker in the popover, or Escape while

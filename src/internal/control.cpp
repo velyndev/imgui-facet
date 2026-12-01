@@ -257,8 +257,8 @@ FrontLabel MeasureFrontLabel(const char* label, ControlSize size, float totalWid
 
 FrontLabelFit CompactFrontLabelFit(float optionsWidth, const NextItemData& next)
 {
-    const ImGuiWindow* window = ImGui::GetCurrentWindowRead();
-    const bool stacked = window != nullptr && !window->DC.ItemWidthStack.empty();
+    // A pushed width counts only where it applies (not the one around a horizontal stack).
+    const bool stacked = PushedItemWidthApplies();
     return optionsWidth != 0.0f || next.hasWidth || stacked ? FrontLabelFit::Column : FrontLabelFit::Text;
 }
 

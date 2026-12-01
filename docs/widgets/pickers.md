@@ -45,7 +45,9 @@ restores the color from before it opened; a click outside closes it and keeps th
 goes back to the well. Ctrl+C on the focused well copies the color as hex text, Ctrl+V pastes any
 color text that ColorInputs reads. The well is a drag and drop source and target of Dear ImGui's
 `IMGUI_PAYLOAD_TYPE_COLOR_3F` and `_4F` payloads. Three control sizes; the default width fits the
-label, the swatch and the hex text. `readOnly` shows the color, copies it and opens nothing;
+label, the swatch and the hex text. The frame keeps that size in a settings row too, although the
+row gives the well the width of its control slot: only `width` or `ImGui::SetNextItemWidth` make a
+wider frame. `readOnly` shows the color, copies it and opens nothing;
 `mixed` shows a striped swatch (and Strings::mixed as the hex text) until the first edit; `error`
 and `helpText` go under the frame. Status: ready.
 

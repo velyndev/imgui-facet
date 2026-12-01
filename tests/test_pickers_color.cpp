@@ -21,6 +21,7 @@
 
 #include "internal/popup_host.h"
 #include "support/session.h"
+#include "widgets/layout/layout_internal.h"
 #include "widgets/pickers/color_model.h"
 
 namespace
@@ -638,6 +639,53 @@ TEST_CASE("ColorWell opens its picker, follows it, and Escape restores the color
     session.KeyPress(ImGuiKey_Enter);
     session.Frames(2);
     CHECK(open);
+}
+
+TEST_CASE("A ColorWell alone in a settings row keeps to its swatch; a width set for it makes a wide frame")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    ImVec4 color(0.2f, 0.4f, 0.8f, 1.0f);
+    ImGuiID rowWell = 0;
+    ImGuiID wideWell = 0;
+    bool rowOpen = false;
+    bool wideOpen = false;
+    ImRect slot;
+    session.SetUi([&] {
+        facet::BeginSettingsRow("In a row");
+        rowWell = ImGui::GetID("##value");
+        (void)facet::ColorWell("##value", &color);
+        session.Track("row");
+        rowOpen = facet::internal::IsPopupLevelOpen(PartId(rowWell, "##popover"));
+        facet::EndSettingsRow();
+        slot = facet::internal::LastSettingsRowLayout().control;
+
+        facet::BeginSettingsRow("With a width");
+        wideWell = ImGui::GetID("##value");
+        (void)facet::ColorWell("##value", &color, {.width = facet::kFill});
+        wideOpen = facet::internal::IsPopupLevelOpen(PartId(wideWell, "##popover"));
+        facet::EndSettingsRow();
+    });
+    session.Frames(2);
+    REQUIRE(slot.GetWidth() > 200.0f);
+    // The well still stands for the whole slot in the layout, so the row keeps its width.
+    const ImRect room = session.ItemRect("row");
+    CHECK(room.GetWidth() == doctest::Approx(slot.GetWidth()));
+    // A click far along the slot lands beside the frame and opens nothing; one on the swatch opens.
+    session.Click(ImVec2(room.Max.x - 8.0f, room.GetCenter().y));
+    session.Frames(2);
+    CHECK_FALSE(rowOpen);
+    session.Click(ImVec2(room.Min.x + 8.0f, room.GetCenter().y));
+    session.Frames(2);
+    CHECK(rowOpen);
+    session.KeyPress(ImGuiKey_Escape);
+    session.Frames(2);
+    REQUIRE_FALSE(rowOpen);
+    // With a width of its own the frame fills the slot: the same far click opens the picker.
+    const float rowStep = facet::internal::LastSettingsRowLayout().control.Min.y - slot.Min.y;
+    session.Click(ImVec2(room.Max.x - 8.0f, room.GetCenter().y + rowStep));
+    session.Frames(2);
+    CHECK(wideOpen);
 }
 
 TEST_CASE("ColorWell copies and pastes hex text on Ctrl+C and Ctrl+V")
