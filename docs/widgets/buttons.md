@@ -102,8 +102,8 @@ bool Link(const char* label, const LinkOptions& options = {});
 ```
 
 The visible label in the accentText token as one item the width of its text, one text line tall
-(the hit area grows to the minimum hit target). Returns true on activation (a click, Enter or Space
-while focused).
+(the hit area grows to the minimum hit target). On a line with controls it stands on their text
+line, as text does. Returns true on activation (a click, Enter or Space while focused).
 
 - **Address.** With `url`, activation also calls `ImGui::GetPlatformIO().Platform_OpenInShellFn`
   (as `ImGui::TextLinkOpenURL` does) when the host has one, a trailing external-link icon marks

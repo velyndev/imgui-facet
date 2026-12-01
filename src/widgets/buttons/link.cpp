@@ -46,9 +46,14 @@ bool Link(const char* label, const LinkOptions& options)
     const float width = internal::ResolveItemWidth(0.0f, next, std::ceil(textWidth + iconSlot));
     const ImGuiID id = window->GetID(label);
     internal::ItemOptions itemOptions;
-    itemOptions.baseline = 0.0f;
     internal::ApplyNextItemData(next);
-    const internal::ItemState item = internal::ItemBehavior(id, ImVec2(width, lineHeight), itemOptions);
+    // A link is text: on a line with controls it stands on their text line, as stock text does
+    // (Dear ImGui keeps the offset of the line's text top from the line top).
+    const ImVec2 cursor = window->DC.CursorPos;
+    const float top = std::round(cursor.y + window->DC.CurrLineTextBaseOffset);
+    const ImRect rect(ImVec2(cursor.x, top), ImVec2(cursor.x + width, top + lineHeight));
+    ImGui::ItemSize(ImVec2(width, lineHeight), 0.0f);
+    const internal::ItemState item = internal::PartBehavior(id, rect, itemOptions);
 
     bool truncated = false;
     if (item.visible)
