@@ -248,6 +248,15 @@ void ResetPushedItemWidths()
     WidthMark() = PushedWidthMark{};
 }
 
+bool PushedItemWidthApplies()
+{
+    const ImGuiWindow* window = ImGui::GetCurrentWindowRead();
+    if (window == nullptr)
+        return false;
+    const PushedWidthMark& mark = WidthMark();
+    return window->DC.ItemWidthStack.Size > (mark.window == window->ID ? mark.depth : 0);
+}
+
 float ResolveItemWidth(float optionsWidth, const NextItemData& next, float defaultWidth)
 {
     ImGuiWindow* window = ImGui::GetCurrentWindow();

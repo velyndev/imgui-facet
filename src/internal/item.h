@@ -219,6 +219,9 @@ struct PushedWidthMark
 PushedWidthMark IgnorePushedItemWidths();
 void RestorePushedItemWidths(const PushedWidthMark& mark);
 void ResetPushedItemWidths();
+// Whether a width pushed with ImGui::PushItemWidth applies to the next widget of the current
+// window: one is pushed, and it is not below the mark.
+bool PushedItemWidthApplies();
 
 // After ImGui::EndGroup around the items of a widget: makes `widgetId` the last item id while
 // none of its parts is active or was just deactivated (EndGroup reports that part's id then),
