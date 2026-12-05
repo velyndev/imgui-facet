@@ -286,6 +286,14 @@ the control (whatever the caller submits between Begin and End) in the rest of t
   `width = kFill` moves what follows it to the slot's end. A unit test puts forty controls in such
   a row, each between a switch and a button, and checks that none leaves the slot or the line. See
   the usage examples.
+- `controlAlign`: `End` or `Center` makes the slot such a stack itself, with flexible space before
+  the controls (and after them for `Center`): a switch, a color well, a key chip or a button sits at
+  the slot's end or middle at its own width, the reset button still after it, while a field (a
+  slider, a dropdown) takes the slot's free width and so still fills it. Settings pages with mostly
+  switches read like a list of names with their states lined up at the right edge. The place comes
+  from the controls' width in the last frame, so in a row's first frame (also after its state was
+  dropped while it was out of sight) the controls are laid out but not drawn: they appear at their
+  place instead of jumping there from the start of the slot.
 - Baseline: the label is drawn in the text style of the control and on the line of the control's
   text. The row measures the height of its control (the last item of the slot, when it starts at the
   slot's top) and keeps it under its id; when it is the height of the Small, Regular or Large

@@ -37,7 +37,8 @@ is called while another window is being submitted, so a page may open one from i
   surface with the elevation shadow and a hairline where blur is off or unavailable. The title bar
   (`containers.titleBarHeight`) shows the optional `icon`, the visible label part in Headline (cut
   with an ellipsis and shown in full as a tooltip on hover) and, when `open` is not null, a close
-  button named by `Strings::close`. A hairline divides it from the content.
+  button named by `Strings::close`. With `title` Brand, for the shell that is the app itself, the
+  icon is larger and in accent and the title is in Title1, both at the leading end. A hairline divides it from the content.
 - **Moving.** Dragging the free part of the title bar moves the shell (`movable`). While dragged it
   snaps to the display edges and corners within `spacing.lg` (`snapToEdges`).
 - **Resizing.** Bands of `containers.resizeBorder` along every edge and a square of twice that in
@@ -51,15 +52,22 @@ is called while another window is being submitted, so a page may open one from i
   area, under the window name, and with `persist` saved in Dear ImGui's ini file: the shell reopens
   at the same place and apparent size at any scale and after a restart. With `keepInDisplay` it is
   clamped into the display every frame, so a smaller display or a larger scale brings it back.
+  Without `resizable` only the place comes back: the size is always `initialSize`, also over a size
+  saved while the shell was still resizable.
 - **Collapsing.** With `collapsible`, a double click on the title bar collapses the shell to its
   title bar and back; `BeginShell` returns false while it is collapsed. The state is saved with the
   place.
 - **Closing.** The close button writes `*open = false`; so does Escape with `closeOnEscape`, once
   nothing above the shell takes Escape (rule 8 of the conventions). The caller writes true to open it.
+  `BeginShell` returns false as soon as `*open` is false, so a shell inside an overlay gets a flag of
+  its own: the overlay's `visible` flag would end the shell before the overlay's fade-out. When the
+  shell closes, the caller hides the overlay, which then fades the shell out (see the usage example).
 - **Content.** Below the title bar the content is a scroll area of the scroll core (overlay
-  scrollbar, smooth wheel, edge fades on the opaque surface) inset by the resize bands, with
-  `spacing.lg` around it. Keyboard navigation reaches every item inside; content ids are under the
-  shell's window.
+  scrollbar, smooth wheel, edge fades on the opaque surface) inset by the resize bands (none
+  without `resizable`), `spacing.lg` from all four edges, the title bar's hairline included. Keyboard navigation reaches every item inside; content ids are under the
+  shell's window. On glass the content is a translucent surface: grouped surfaces inside it (cards,
+  the sidebar) fill with the `fill[2]` wash instead of `bgSecondary`, so the blur shows through them
+  as through the shell, and scroll areas inside draw no edge fades, which need an opaque color.
 
 `BeginShell` returns false while closed, collapsed or skipped by Dear ImGui (it then ends its window
 itself); call `EndShell` only after true. Moving and resizing take the mouse only; the keyboard
@@ -331,10 +339,12 @@ void EndCard();
 class CardScope;
 ```
 
-A grouped surface in bgSecondary with the card radius, not interactive. The visible label part is a
-header line in Headline with the optional `icon` before it (`"##id"` for a card without one); a
-title that does not fit ends in an ellipsis and shows in full as a tooltip on hover. The content sits
-inside `spacing.lg` padding, and items that fill the available width stop at the inner edge. The
+A grouped surface in bgSecondary with the card radius, not interactive; inside a shell it is one
+step up from the shell instead: the `fill[2]` wash on glass, so the blur shows through it, and that
+wash laid over the shell's surface on an opaque shell. The visible label part is a header line in
+Headline with the optional `icon` before it (`"##id"` for a card without one); a title that does not
+fit ends in an ellipsis and shows in full as a tooltip on hover. The content sits inside `padding`
+(units; 0 for `spacing.lg`), and items that fill the available width stop at the inner edge. The
 card fills the available width unless `width` is set; `height` is a minimum, the card grows with its
 content. Its content is always submitted and `EndCard` is always called; after it the card is the
 last item. Ids are not scoped by the card. Scroll areas inside a card fade into its surface color.
@@ -472,17 +482,21 @@ place and size, the mini window stays on screen while pinned, and the host route
 queries:
 
 ```cpp
-static bool menuVisible = true, statsPinned = false, settingsOpen = true;
+static bool menuVisible = true, statsPinned = false;
 facet::NewFrame();
 static const facet::ShortcutId toggleMenu = facet::RegisterShortcut("app.menu", ImGuiKey_Insert, {.label = "Show menu"});
 if (facet::BeginOverlay("overlay", &menuVisible, {.toggleShortcut = toggleMenu}))
 {
-    if (facet::BeginShell("Settings###settings", &settingsOpen,
+    // The shell's own flag: closing it hides the menu, and the overlay fades the shell out.
+    bool shellOpen = true;
+    if (facet::BeginShell("Settings###settings", &shellOpen,
                           {.minSize = {320.0f, 240.0f}, .closeOnEscape = true}))
     {
         DrawSettings();
         facet::EndShell();
     }
+    if (!shellOpen)
+        menuVisible = false;
     facet::EndOverlay();
 }
 if (facet::BeginMiniWindow("Stats", &statsPinned))

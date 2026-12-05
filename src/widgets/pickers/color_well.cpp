@@ -175,8 +175,12 @@ bool ColorWell(const char* label, ImVec4* color, const ColorWellOptions& options
             openNow = true;
     }
     const internal::PopupAnchor anchor = internal::PanelAnchor(frame);
+    // A popover: the glass surface and the popover padding (popover.cpp), so the picker has room
+    // on every side instead of the near-edge padding of a menu.
     internal::PopupOptions popup;
     popup.takeFocus = true;
+    popup.glass = true;
+    popup.padding = ImVec2(Px(t.spacing.md), Px(t.spacing.md));
     // While the popover is closed, the compare color follows the well, so the opening (and the
     // forced open look of captures) compares with the color the well shows.
     // On the frame it closes the popover still counts as open here, so Escape restores from it.
@@ -196,6 +200,8 @@ bool ColorWell(const char* label, ImVec4* color, const ColorWellOptions& options
         picker.original = &state.before;
         picker.swatches = options.swatches;
         picker.width = t.metrics.pickerWidth;
+        picker.inputModel = options.inputModel;
+        picker.inputModelSwitch = options.inputModelSwitch;
         picker.readOnly = readOnly;
         ImVec4 inPicker = edited;
         // The picker's label names the popover for its tooltip.

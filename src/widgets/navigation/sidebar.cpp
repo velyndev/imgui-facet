@@ -158,8 +158,9 @@ bool BeginSidebar(const char* id, const SidebarOptions& options)
 
     // The surface behind the column.
     const ImVec2 origin(std::round(parent->DC.CursorPos.x), std::round(parent->DC.CursorPos.y));
-    FillRect(parent->DrawList, origin, ImVec2(origin.x + width, origin.y + height), ToU32(t.colors.bgSecondary),
-             Px(t.radii.card));
+    const ImVec4 surface = internal::GroupedSurfaceColor();
+    const bool translucent = internal::OnTranslucentSurface();
+    FillRect(parent->DrawList, origin, ImVec2(origin.x + width, origin.y + height), ToU32(surface), Px(t.radii.card));
 
     SidebarEntry& entry = stack.entries[stack.depth++];
     entry.id = sidebarId;
@@ -169,7 +170,9 @@ bool BeginSidebar(const char* id, const SidebarOptions& options)
     entry.sectionDepth = 0;
     ScrollAreaDesc desc;
     desc.size = ImVec2(width, height);
-    desc.fadeSurface = t.colors.bgSecondary;
+    // On glass the column is translucent: its list draws no edge fades (scroll.h).
+    desc.fadeSurface = translucent ? ImVec4(0.0f, 0.0f, 0.0f, 0.0f) : surface;
+    desc.edgeFades = !translucent;
     desc.padding = Px(t.spacing.sm);
     if (!BeginScrollAreaCore(sidebarId, desc))
         return true;  // out of sight: the items submit nothing until EndSidebar

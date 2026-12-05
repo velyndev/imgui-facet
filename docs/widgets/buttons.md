@@ -54,7 +54,7 @@ bool IconButton(const char* label, Icon icon, const IconButtonOptions& options =
 ```
 
 A square button one control height wide that shows only `icon`, in the icon size of the control
-text; returns true on the frame it is activated.
+text or `iconSize` (units), centered on whole pixels; returns true on the frame it is activated.
 
 - **Name.** The visible label part is required: it shows as a tooltip on hover and on keyboard
   focus and is the button's name. An empty visible part is a usage error (`IM_ASSERT_USER_ERROR`).

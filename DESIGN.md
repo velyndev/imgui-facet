@@ -30,7 +30,9 @@ navigation and the block prototypes.
 
 **Dose caps.** Effects are allowed only where they carry meaning:
 
-- Backdrop blur: only on the floating menu shell and on popovers.
+- Backdrop blur: only on the floating menu shell, on popovers, on the menus, dialogs and tooltips
+  opened from either, and on toasts where the app asks for it, so nothing that floats over the glass
+  shows as an opaque hole in it.
 - Shadows: only on floating layers (popovers, menus, dialogs, the shell) and the level 1 shadow
   under slider and toggle knobs, which lifts the one part of a control the pointer grabs.
 - Glow: only one opt-in accent glow per screen; the focus ring is a plain stroke.
@@ -102,6 +104,7 @@ cursor, disabled ones the not-allowed cursor.
 | Corners | Continuous path from radius 10 up, circular arcs below and for every capsule | Large surfaces get a smooth corner join; small ones cannot show the difference; a capsule needs true half circles |
 | Control heights | small 22, regular 28, large 36 | Pointer-density sizes for desktop tools and menus |
 | Toggle, checkbox, slider | toggle 38 x 22 with a 2 inset, checkbox 16, slider track 4 and knob 18 | Sized against the 28 control height so rows line up |
+| Slider value room | a track keeps its value text down to 64 long | The value is information; 64 still gives the knob more than three of its widths to travel, so a range slider in a narrow menu column keeps both numbers |
 | Focus ring | 2 wide, one hairline outside the control (inside rows, cells and tiles), in the focusRing color, no halo | Visible on every surface without hiding the control or competing with the content |
 | Hairline | 1, at least one physical pixel; the width of every outline and divider | One stroke weight; outlines and separators stay crisp at every scale |
 | Minimum hit target | 24 | Small visuals stay easy to click |
@@ -536,7 +539,8 @@ Buttons and selection:
   dark theme.
 - **Segmented track and toggle groups.** The track is fill[2] with the controlBorder hairline, like
   a Secondary button. The pill is accentSubtle inset by segmentInset with concentric corners, and
-  hairline dividers stand only between unselected neighbours, so the pill reads as one piece.
+  no dividers stand between segments: the labels and their spacing separate them, and a bar between
+  two words reads as punctuation.
 - **Latches** (a latched IconButton, selected chips and cards) take accentSubtle plus a focusRing
   hairline, so a latch shows by its edge as well as its tint.
 - **Chips** are capsules (the radii rule allows capsules for toggles, chips and badges). The remove button sits
@@ -559,8 +563,11 @@ Buttons and selection:
 
 Sliders:
 
-- **Knob size.** sliderKnobSize scaled by the control height of the size and kept even, so Small,
-  Regular and Large differ and the knob centre sits on a whole pixel.
+- **Knob size.** sliderKnobSize (14, half the Regular control height) scaled by the control height
+  of the size and kept even, so Small, Regular and Large differ and the knob centre sits on a whole
+  pixel. Reason: at 18 the knob was larger than a toggle's and outweighed the 4-unit track.
+- **Range values.** The bar between the two values is as long as a hyphen of their text, so a range
+  never reads as a dash between clauses; a unit both values share is written once, after the high one.
 - **Value column.** As wide as the widest value shown so far by any slider of its column (the
   trailing column rule under Control anatomy), giving way below layout.minRowControl, so the value
   never jitters, the tracks of a column keep one length, and each track keeps a usable length.
@@ -633,7 +640,9 @@ Value inputs:
   (`src/internal/key_caps.h`) and differ only in placement: on the text baseline inline, centered
   inside a control in a field.
 - **KeybindCapture.** A listening slot has the focusRing hairline of an active field and shows the
-  held keys as held caps, so the user sees the chord form before it is taken.
+  held keys as held caps, so the user sees the chord form before it is taken. The compact chip drops
+  the clear button and keeps the field padding around its caps, so a key fits in a row of feature
+  controls at the width of a button while it still reads as a field; Backspace and Delete clear it.
 - **Rating.** Filled icons in focusRing, which reaches 3:1 on every surface, empty ones in
   labelSecondary; a caller's own icon has no filled form, so a filled one also gets an
   accentSubtle backdrop and the value is never shown by color alone.
@@ -679,7 +688,16 @@ Containers:
   chevron and a fill[2] hover, so they read as toggles without a frame; the link disclosure is
   underlined on hover, so its hover cue does not depend on color.
 - **Card.** A bgSecondary surface with radii.card and no shadow, because it sits on the page and
-  does not float.
+  does not float. Inside a glass shell a card and the sidebar fill with the fill[2] wash instead:
+  an opaque grey on glass reads as a hole punched through the blur, while the wash keeps the blur
+  and still lifts the group one step off the glass, lighter in the dark theme and greyer in the
+  light one, the same step bgSecondary takes on an opaque surface. Scroll areas on glass draw no
+  edge fades, which need an opaque color to blend into.
+- **Aligned controls.** A settings row with controlAlign End puts compact controls (switch, color
+  well, key chip, button) at the end of the control column and lets fields keep the full width, so
+  a page of switches reads as names on the left and states lined up on the right edge.
+- **Read-only user chip.** Without an action behind it the chip keeps its resting fill and the
+  arrow cursor and takes no focus, so nothing about it promises a click.
 - **Group box.** A separator hairline with radii.card, so it groups without adding a surface.
 - **Accordion sections** are divided by hairlines, so the headers scan as one list.
 - **Toolbar.** A selected tool button gets the accentSubtle fill with accentText, so the on state

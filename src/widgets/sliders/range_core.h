@@ -76,6 +76,23 @@ float RangeValueColumnWidth(float valueWidth);
 void DrawRangeValueText(ImDrawList* drawList, const ImRect& column, float valueWidth, const char* low,
                         const char* high, bool disabled);
 
+// The same column with a slot width per value, for a low value written without the unit it
+// shares with the high one (CutSharedUnit).
+float RangeValueColumnWidth(float lowWidth, float highWidth);
+void DrawRangeValueText(ImDrawList* drawList, const ImRect& column, float lowWidth, float highWidth, const char* low,
+                        const char* high, bool disabled);
+
+// Cuts the unit off `low` when `high` ends in the same one, so a range reads "40 - 120 ms" with
+// the bar between: the unit is the text after the last digit, and both texts need one. Returns
+// true when `low` was cut.
+bool CutSharedUnit(char* low, const char* high);
+
+// The widest low value text of a range over [min, max] and `value`, with the unit cut where it is
+// the unit of the formatted max, in the current font. Kept per id and font size like
+// SliderValueWidth, so the slot never shrinks while the values move.
+float RangeLowValueWidth(ImGuiID id, double min, double max, double value, const char* format, FormatFn formatter,
+                         void* user, bool integer);
+
 // Applies a typed value for handle `index` to `values` by the multi-handle rules (order, gap,
 // collision), clamped to the range unless `allowOutOfRange`, whole for integer mappings. Returns
 // true when a value changed.

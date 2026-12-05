@@ -563,6 +563,10 @@ struct KeybindCaptureOptions
     bool readOnly = false;
     const char* error = nullptr;        // for example a conflict the caller found (FindChordConflict)
     const char* helpText = nullptr;
+    // A chip as wide as its chord (or the placeholder): one slot without the clear button, beside
+    // other controls in a row; Backspace or Delete clears it. showMode and showAlternate are
+    // ignored. (since 0.1)
+    bool compact = false;
 };
 
 // Records a key bind (Keybind in core/input.h) and shows its chords as key caps. A click or

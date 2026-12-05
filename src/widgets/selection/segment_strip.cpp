@@ -382,19 +382,10 @@ bool SegmentStrip(const char* label, const SelectionItems& items, int* index, st
         }
     }
 
-    const ImRect drawn = choice ? pill.End(ToU32(highlight), innerRadius) : ImRect();
-
-    // Dividers between neighbours that are not selected, and never across the pill.
-    for (int i = 0; i + 1 < count; ++i)
-    {
-        if (!slots[i].shown || !slots[i + 1].shown)
-            continue;
-        const float x = slots[i].x1;
-        const bool nearPill = choice && drawn.GetWidth() > 0.0f && x >= drawn.Min.x - inset && x <= drawn.Max.x + inset;
-        const bool latched = !choice && !mixedShown && (flagOf(i) || flagOf(i + 1));
-        if (!nearPill && !latched)
-            HairlineV(drawList, x, track.Min.y + inset * 2.0f, track.Max.y - inset * 2.0f, ToU32(c.separator));
-    }
+    // The pill alone marks the choice: no dividers stand between the segments, where a bar
+    // between two words reads as punctuation.
+    if (choice)
+        pill.End(ToU32(highlight), innerRadius);
 
     // ---- Keys and drags ----
     if (focused >= 0 && choice && desc.roving)

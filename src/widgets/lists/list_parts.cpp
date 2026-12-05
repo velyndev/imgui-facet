@@ -705,8 +705,9 @@ ListsPopupResult ListsPopupList(const ListsPopupDesc& desc)
     view.size = desc.size;
     view.areaSize = ImVec2(contentWidth, rowHeight * static_cast<float>(visibleRows) + FocusRingOutset() * 2.0f);
     // The level's own surface (a Popup level floats at elevation 2): a fade surface pushed by the
-    // page under the field would otherwise reach into the level.
-    view.fadeSurface = theme.colors.ElevatedSurface(2);
+    // page under the field would otherwise reach into the level. On glass the surface is
+    // translucent, which draws no edge fades (scroll.h).
+    view.fadeSurface = IsPopupLevelGlass(desc.level) ? ImVec4(0.0f, 0.0f, 0.0f, 0.0f) : theme.colors.ElevatedSurface(2);
     view.entry = &ListsEntry;
     view.user = const_cast<ListsEntryContext*>(&entries);
     view.state = desc.state;

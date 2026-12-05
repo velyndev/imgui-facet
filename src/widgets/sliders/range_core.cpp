@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <span>
 
 #include "facet/core/color.h"
@@ -12,6 +13,7 @@
 #include "facet/core/text.h"
 #include "facet/core/theme.h"
 #include "internal/focus.h"
+#include "internal/state_storage.h"
 
 namespace facet::internal
 {
@@ -20,6 +22,30 @@ namespace
 
 // Stretches of more ticks than this are left unmarked: they would merge into a line.
 constexpr int kRangeMaxTicks = 21;
+
+// The low value slot of a range slider, widened as wider values show up.
+struct RangeLowColumn
+{
+    float width = 0.0f;
+    float fontSize = 0.0f;
+};
+
+// The bar between the two values: as long as a hyphen of the current font (about a third of
+// its size), so "40 - 120 ms" reads as a range and never as a dash between two clauses.
+float RangeBarWidth()
+{
+    return std::max(2.0f, std::round(ImGui::GetFontSize() * 0.32f));
+}
+
+// The index just past the last digit of `text`; 0 when it has no digit.
+std::size_t UnitStart(const char* text)
+{
+    std::size_t end = 0;
+    for (std::size_t i = 0; text[i] != '\0'; ++i)
+        if (text[i] >= '0' && text[i] <= '9')
+            end = i + 1;
+    return end;
+}
 
 } // namespace
 
@@ -59,20 +85,66 @@ bool ApplyTypedHandleValue(double values[2], int index, double typed, const Valu
 
 float RangeValueColumnWidth(float valueWidth)
 {
+    return RangeValueColumnWidth(valueWidth, valueWidth);
+}
+
+float RangeValueColumnWidth(float lowWidth, float highWidth)
+{
     const float gap = PxSnapped(T().spacing.xs);
-    return valueWidth * 2.0f + PxSnapped(T().spacing.sm) + gap * 2.0f;
+    return lowWidth + highWidth + RangeBarWidth() + gap * 2.0f;
 }
 
 void DrawRangeValueText(ImDrawList* drawList, const ImRect& column, float valueWidth, const char* low,
                         const char* high, bool disabled)
 {
+    DrawRangeValueText(drawList, column, valueWidth, valueWidth, low, high, disabled);
+}
+
+bool CutSharedUnit(char* low, const char* high)
+{
+    if (low == nullptr || high == nullptr)
+        return false;
+    const std::size_t lowAt = UnitStart(low);
+    const std::size_t highAt = UnitStart(high);
+    if (lowAt == 0 || highAt == 0 || low[lowAt] == '\0' || std::strcmp(low + lowAt, high + highAt) != 0)
+        return false;
+    low[lowAt] = '\0';
+    return true;
+}
+
+float RangeLowValueWidth(ImGuiID id, double min, double max, double value, const char* format, FormatFn formatter,
+                         void* user, bool integer)
+{
+    char reference[64];
+    FormatNumber(reference, sizeof(reference), max, format, formatter, user, integer, false);
+    char buffer[64];
+    float widest = 0.0f;
+    for (const double v : {min, max, value})
+    {
+        if (!std::isfinite(v))
+            continue;
+        FormatNumber(buffer, sizeof(buffer), v, format, formatter, user, integer, false);
+        CutSharedUnit(buffer, reference);
+        widest = std::max(widest, ImGui::CalcTextSize(buffer).x);
+    }
+    RangeLowColumn& column = GetState<RangeLowColumn>(id);
+    const float fontSize = ImGui::GetFontSize();
+    if (column.fontSize != fontSize)
+        column = {0.0f, fontSize};
+    column.width = std::max(column.width, std::ceil(widest));
+    return column.width;
+}
+
+void DrawRangeValueText(ImDrawList* drawList, const ImRect& column, float lowWidth, float highWidth, const char* low,
+                        const char* high, bool disabled)
+{
     if (column.GetWidth() <= 0.0f || low == nullptr || high == nullptr || (low[0] == '\0' && high[0] == '\0'))
         return;
     const float gap = PxSnapped(T().spacing.xs);
-    const float bar = PxSnapped(T().spacing.sm);
-    const ImRect highSlot(column.Max.x - valueWidth, column.Min.y, column.Max.x, column.Max.y);
+    const float bar = RangeBarWidth();
+    const ImRect highSlot(column.Max.x - highWidth, column.Min.y, column.Max.x, column.Max.y);
     const float barMax = highSlot.Min.x - gap;
-    const ImRect lowSlot(barMax - bar - gap - valueWidth, column.Min.y, barMax - bar - gap, column.Max.y);
+    const ImRect lowSlot(barMax - bar - gap - lowWidth, column.Min.y, barMax - bar - gap, column.Max.y);
     DrawSliderValueText(drawList, lowSlot, low, disabled);
     DrawSliderValueText(drawList, highSlot, high, disabled);
     // A short bar between the two values reads as "from ... to" without a word to translate.

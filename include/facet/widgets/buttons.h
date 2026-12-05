@@ -62,6 +62,7 @@ struct IconButtonOptions
     bool selected = false;              // shows the on look; the caller flips it on activation
     ControlSize size = ControlSize::Inherit;
     bool loading = false;               // spinner in place of the icon; not activatable
+    float iconSize = 0.0f;              // units; 0 for the icon size of `size` (since 0.1)
 };
 
 // A square button one control height wide showing only `icon`. The visible label part is

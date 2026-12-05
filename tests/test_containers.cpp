@@ -3,6 +3,7 @@
 // One test case per behaviour of an implemented widget; docs/writing-a-widget.md describes the
 // pattern. The API checks are in tests/test_api_containers.cpp.
 
+#include <algorithm>
 #include <array>
 #include <cfloat>
 #include <string>
@@ -1171,6 +1172,112 @@ TEST_CASE("A shell's place and size come back after a restart and fit a smaller 
         CHECK(probe.window.Min.x >= -0.5f);
         CHECK(probe.window.Min.y >= -0.5f);
     }
+}
+
+TEST_CASE("A shell that is not resizable keeps its initial size over a saved one and has no resize bands")
+{
+    std::string ini;
+    {
+        facet::test::Session session;
+        REQUIRE(session.Ready());
+        ShellProbe probe{.label = "Shell###fixed"};
+        session.SetUi([&] { probe.Draw(session); });
+        session.Frames(2);
+        // Resized while it still was resizable, then moved: both are saved.
+        const float band = facet::Px(facet::T().containers.resizeBorder);
+        const ImRect r = probe.window;
+        session.Drag({ImVec2(r.Max.x - band * 0.5f, r.Max.y - band * 0.5f), ImVec2(r.Max.x + 60.0f, r.Max.y + 40.0f)});
+        session.Frame();
+        REQUIRE(Units(probe.window.GetWidth()) > 300.0f + 1.0f);
+        const ImVec2 grab = probe.Title();
+        session.Drag({grab, ImVec2(grab.x - 50.0f, grab.y - 40.0f)});
+        session.Frame();
+        ini = ImGui::SaveIniSettingsToMemory();
+    }
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    ImGui::LoadIniSettingsFromMemory(ini.c_str());
+    ShellProbe probe{.label = "Shell###fixed"};
+    probe.options.resizable = false;
+    session.SetUi([&] { probe.Draw(session); });
+    session.Frames(2);
+    REQUIRE(probe.shown);
+    // The size is the caller's again; the place is the saved one.
+    CHECK(Units(probe.window.GetWidth()) == doctest::Approx(300.0f));
+    CHECK(Units(probe.window.GetHeight()) == doctest::Approx(200.0f));
+    const float centeredX = 400.0f - facet::Px(300.0f) * 0.5f;
+    CHECK(probe.window.Min.x < centeredX - 10.0f);
+    // A drag on the bottom-right corner moves nothing and sizes nothing.
+    const float band = facet::Px(facet::T().containers.resizeBorder);
+    const ImRect before = probe.window;
+    session.Drag({ImVec2(before.Max.x - band * 0.5f, before.Max.y - band * 0.5f),
+                  ImVec2(before.Max.x + 60.0f, before.Max.y + 40.0f)});
+    session.Frame();
+    CHECK(probe.window.GetWidth() == doctest::Approx(before.GetWidth()));
+    CHECK(probe.window.GetHeight() == doctest::Approx(before.GetHeight()));
+}
+
+TEST_CASE("A brand shell title shows a larger accent icon at the leading end of its bar")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    // The icon in accent, larger than the icon of a standard title.
+    auto iconBounds = [&](facet::ShellTitle title, const char* label) {
+        ShellProbe probe{.label = label};
+        probe.options.icon = facet::Icon("user");
+        probe.options.title = title;
+        session.SetUi([&] { probe.Draw(session); });
+        session.Frames(2);
+        const ImU32 color = facet::ToU32(title == facet::ShellTitle::Brand ? facet::T().colors.accent
+                                                                           : facet::T().colors.labelSecondary);
+        const ImGuiWindow* window = ImGui::FindWindowByID(probe.windowId);
+        ImRect bounds(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
+        if (window != nullptr)
+        {
+            for (const ImDrawVert& v : window->DrawList->VtxBuffer)
+            {
+                if (v.col == color && v.pos.y < probe.window.Min.y + facet::Px(facet::T().containers.titleBarHeight))
+                    bounds.Add(v.pos);
+            }
+        }
+        return std::make_pair(bounds, probe.window);
+    };
+    const auto [brand, brandWindow] = iconBounds(facet::ShellTitle::Brand, "Ovra###brand");
+    const auto [standard, standardWindow] = iconBounds(facet::ShellTitle::Standard, "Ovra###standard");
+    REQUIRE(brand.Max.x > brand.Min.x);
+    REQUIRE(standard.Max.x > standard.Min.x);
+    CHECK(brand.GetHeight() > standard.GetHeight());
+    // At the leading end: the bar's padding from the left edge, like a standard title.
+    CHECK(brand.Min.x - brandWindow.Min.x == doctest::Approx(standard.Min.x - standardWindow.Min.x).epsilon(0.2));
+    CHECK(brand.Min.x < brandWindow.GetCenter().x - facet::Px(60.0f));
+}
+
+TEST_CASE("A card's padding option sets the room around its content")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    ImRect plain;
+    ImRect tight;
+    ImRect plainContent;
+    ImRect tightContent;
+    session.SetUi([&] {
+        facet::BeginCard("##plain", {.width = 200.0f});
+        ImGui::Button("a", ImVec2(40.0f, 20.0f));
+        plainContent = ImGui::GetCurrentContext()->LastItemData.Rect;
+        facet::EndCard();
+        plain = ImGui::GetCurrentContext()->LastItemData.Rect;
+        facet::BeginCard("##tight", {.width = 200.0f, .padding = 8.0f});
+        ImGui::Button("b", ImVec2(40.0f, 20.0f));
+        tightContent = ImGui::GetCurrentContext()->LastItemData.Rect;
+        facet::EndCard();
+        tight = ImGui::GetCurrentContext()->LastItemData.Rect;
+    });
+    session.Frames(2);
+    const float lg = facet::Px(facet::T().spacing.lg);
+    CHECK(plainContent.Min.x - plain.Min.x == doctest::Approx(lg));
+    CHECK(tightContent.Min.x - tight.Min.x == doctest::Approx(facet::Px(8.0f)));
+    CHECK(tight.Max.y - tightContent.Max.y == doctest::Approx(facet::Px(8.0f)));
+    CHECK(tight.GetHeight() < plain.GetHeight());
 }
 
 TEST_CASE("A collapsible shell collapses to its title bar on a double click")

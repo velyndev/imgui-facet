@@ -34,6 +34,10 @@ namespace facet::internal
 // Pixels of a gap token.
 float LayoutGapPixels(Gap gap);
 
+// The fields (items that fill the rest of the row) the horizontal stack `id` held in its last frame
+// at the current scale; -1 before it was measured.
+int StackFieldCount(ImGuiID id);
+
 // ---- Work rect ----------------------------------------------------------------------------------
 
 struct LayoutWorkRect

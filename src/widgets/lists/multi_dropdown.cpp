@@ -12,6 +12,8 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "facet/core/scale.h"
+#include "facet/core/theme.h"
 #include "internal/control.h"
 #include "internal/item.h"
 #include "internal/popup_host.h"
@@ -130,7 +132,9 @@ bool MultiDropdownImpl(const char* label, std::span<bool> checked, const interna
         list.source = source;
         list.size = options.size;
         list.maxVisibleRows = options.maxVisibleRows;
-        list.width = result.frame.GetWidth();
+        // As wide as the field, and never so narrow that the check column leaves no room for
+        // the labels (a compact field, such as a color picker's model menu).
+        list.width = std::max(result.frame.GetWidth(), Px(T().layout.minRowControl));
         list.state = options.state;
         list.emptyText = options.emptyText;
         list.errorText = options.errorText;

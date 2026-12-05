@@ -324,6 +324,12 @@ void ClearStackStack()
     ResetItemRows();
 }
 
+int StackFieldCount(ImGuiID id)
+{
+    const StackMeasure& last = GetState<StackMeasure>(id);
+    return last.scale == Scale() ? last.fills : -1;
+}
+
 } // namespace internal
 
 } // namespace facet

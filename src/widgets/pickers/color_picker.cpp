@@ -446,6 +446,8 @@ bool ColorPicker(const char* label, ImVec4* color, const ColorPickerOptions& opt
         inputs.readOnly = readOnly;
         inputs.mixed = options.mixed && !written;
         inputs.width = width / Px(1.0f);
+        inputs.model = options.inputModel;
+        inputs.modeSwitch = options.inputModelSwitch;
         ImVec4 value = edited;
         forceFor(kPartInputs);
         if (ColorInputs("##inputs", &value, inputs) && !readOnly)

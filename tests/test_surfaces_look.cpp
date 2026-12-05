@@ -345,3 +345,57 @@ TEST_CASE("Containers look: the inspector pane edge keeps its width under the po
     // One hairline wide, as at rest: a state changes the color of an edge, not its width.
     CHECK(edge.GetWidth() <= facet::HairlineThickness() + 0.01f);
 }
+
+TEST_CASE("Containers look: cards and the sidebar on a shell fill one wash step above it, glass or opaque")
+{
+    SurfacesLookGuard guard;
+    // Probe colors nothing else uses, so the fills can be told apart by their vertices.
+    facet::Theme theme = facet::Theme::Light();
+    theme.colors.bgSecondary = facet::Rgb(0xFF2000);
+    theme.colors.fill[2] = facet::Rgb(0x00FF40, 0.12f);
+    facet::SetTheme(theme, false);
+    const ImU32 opaque = facet::ToU32(theme.colors.bgSecondary);
+    const ImU32 wash = facet::ToU32(theme.colors.fill[2]);
+    // On the opaque shell: the wash laid over the shell's elevated surface, as one opaque color.
+    const ImVec4 shellSurface = theme.colors.ElevatedSurface(2);
+    const float a = theme.colors.fill[2].w;
+    const ImU32 laid = facet::ToU32(ImVec4(shellSurface.x + (theme.colors.fill[2].x - shellSurface.x) * a,
+                                           shellSurface.y + (theme.colors.fill[2].y - shellSurface.y) * a,
+                                           shellSurface.z + (theme.colors.fill[2].z - shellSurface.z) * a, 1.0f));
+    for (const bool glass : {true, false})
+    {
+        CAPTURE(glass);
+        facet::test::Session session({.window = false});
+        REQUIRE(session.Ready());
+        bool selected = true;
+        session.SetUi([&] {
+            facet::ShellOptions options;
+            options.initialSize = ImVec2(520.0f, 360.0f);
+            options.glass = glass;
+            options.persist = false;
+            if (facet::BeginShell("Shell", nullptr, options))
+            {
+                if (facet::BeginSidebar("##nav", {.mode = facet::SidebarMode::Expanded, .width = 160.0f, .height = 120.0f}))
+                {
+                    facet::SidebarItem("Item", facet::Icon("user"), {.selected = selected});
+                    facet::EndSidebar();
+                }
+                facet::BeginCard("Card");
+                ImGui::TextUnformatted("Content");
+                facet::EndCard();
+                facet::EndShell();
+            }
+        });
+        session.Frames(3);
+        const bool onGlass = glass && facet::GlassAvailable();
+        const ImRect washed = ColorBounds(wash);
+        const ImRect grey = ColorBounds(opaque);
+        const ImRect over = ColorBounds(laid);
+        // The page's grey never shows on a shell.
+        CHECK(grey.Min.x > grey.Max.x);
+        if (onGlass)
+            CHECK(washed.GetWidth() >= 160.0f);  // washes over the glass
+        else
+            CHECK(over.GetWidth() >= 160.0f);    // the wash laid over the opaque surface
+    }
+}

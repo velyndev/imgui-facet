@@ -475,6 +475,95 @@ TEST_CASE("A horizontal stack in a settings row puts several controls side by si
     CHECK(session.ItemRect("after").GetWidth() == doctest::Approx(slot.GetWidth()));
 }
 
+TEST_CASE("An aligned settings row draws its controls only once their place is measured")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    std::vector<bool> visible;
+    std::vector<float> left;
+    session.SetUi([&] {
+        facet::BeginSettingsRow("Row", {.controlAlign = facet::Align::End});
+        ImGui::Button("b", ImVec2(30.0f, 20.0f));
+        visible.push_back(ImGui::IsItemVisible());
+        left.push_back(ImGui::GetItemRectMin().x);
+        facet::EndSettingsRow();
+    });
+    session.Frames(3);
+    REQUIRE(visible.size() >= 3);
+    // The first frame lays the control out at the start of the slot without drawing it; from the
+    // second on it is drawn, at its place at the end, which no longer changes.
+    CHECK_FALSE(visible[0]);
+    CHECK(visible[1]);
+    CHECK(visible[2]);
+    CHECK(left[1] > left[0]);
+    CHECK(left[2] == doctest::Approx(left[1]));
+}
+
+TEST_CASE("controlAlign puts compact controls at the end or the middle of the slot and lets a field fill it")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    bool on = false;
+    bool more = true;
+    ImVec4 color(0.25f, 0.5f, 1.0f, 1.0f);
+    float value = 0.5f;
+    ImRect endSlot;
+    ImRect pairSlot;
+    ImRect fieldSlot;
+    ImRect centerSlot;
+    session.SetUi([&] {
+        facet::BeginSettingsRow("Switch", {.controlAlign = facet::Align::End});
+        facet::Toggle("##on", &on);
+        session.Track("switch");
+        facet::EndSettingsRow();
+        endSlot = fi::LastSettingsRowLayout().control;
+
+        facet::BeginSettingsRow("Pair", {.controlAlign = facet::Align::End});
+        facet::ColorWell("##color", &color);
+        session.Track("well");
+        facet::Toggle("##on", &more);
+        session.Track("pair switch");
+        facet::EndSettingsRow();
+        pairSlot = fi::LastSettingsRowLayout().control;
+
+        facet::BeginSettingsRow("Field", {.controlAlign = facet::Align::End});
+        facet::Slider("##value", &value, 0.0f, 1.0f);
+        session.Track("field");
+        facet::EndSettingsRow();
+        fieldSlot = fi::LastSettingsRowLayout().control;
+
+        facet::BeginSettingsRow("Centered", {.controlAlign = facet::Align::Center});
+        facet::Toggle("##on", &on);
+        session.Track("centered");
+        facet::EndSettingsRow();
+        centerSlot = fi::LastSettingsRowLayout().control;
+
+        // The next row is unaligned again and its control fills the slot.
+        facet::BeginSettingsRow("After");
+        facet::Button("Fill");
+        session.Track("after");
+        facet::EndSettingsRow();
+    });
+    session.Frames(3);
+    REQUIRE(endSlot.GetWidth() > 300.0f);
+    const ImRect sw = session.ItemRect("switch");
+    CHECK(sw.GetWidth() < 80.0f);
+    CHECK(std::fabs(sw.Max.x - endSlot.Max.x) <= 1.0f);
+    // Several controls keep their order and gap; the last one ends the slot.
+    const ImRect well = session.ItemRect("well");
+    const ImRect pair = session.ItemRect("pair switch");
+    CHECK(std::fabs(pair.Max.x - pairSlot.Max.x) <= 1.0f);
+    CHECK(pair.Min.x - well.Max.x == doctest::Approx(facet::Px(facet::T().spacing.sm)));
+    CHECK(well.GetCenter().y == doctest::Approx(pair.GetCenter().y));
+    // A field takes the slot's free width, so it still spans the slot.
+    const ImRect field = session.ItemRect("field");
+    CHECK(std::fabs(field.Min.x - fieldSlot.Min.x) <= 1.0f);
+    CHECK(std::fabs(field.Max.x - fieldSlot.Max.x) <= 1.0f);
+    const ImRect centered = session.ItemRect("centered");
+    CHECK(std::fabs(centered.GetCenter().x - centerSlot.GetCenter().x) <= 1.0f);
+    CHECK(session.ItemRect("after").GetWidth() == doctest::Approx(endSlot.GetWidth()));
+}
+
 TEST_CASE("Every kind of control stands between a switch and a button in one row without leaving the row")
 {
     facet::test::SessionOptions display;

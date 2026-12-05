@@ -1,5 +1,6 @@
 // UserChip (facet/widgets/composites.h): the signed-in account as a pill with its avatar, name and
-// a description line. One activatable item. The avatar is drawn with the avatar look of the media
+// a description line. One activatable item, or with readOnly an item that shows the account and
+// takes no input (no hover or press look, no focus, no Tab stop). The avatar is drawn with the avatar look of the media
 // family (initials while there is no ready image, a skeleton while it loads) and the status dot of
 // the display family, so it matches every Avatar.
 
@@ -76,21 +77,39 @@ bool UserChip(const char* label, ImageHandle avatar, const UserChipOptions& opti
     }
     const float height = hasDetail ? std::max(m.height, nameLine + detailLine + inset * 2.0f) : m.height;
     const float diameter = std::max(2.0f, std::round((height - inset * 2.0f) * 0.5f) * 2.0f);
+    // Read-only it is a display without the pill: the avatar starts at the item's edge and the text
+    // ends it, so it lines up with the content of the surface it sits on.
+    const float lead = options.readOnly ? 0.0f : inset;
+    const float trail = options.readOnly ? 0.0f : m.paddingX;
     const float content = options.compact ? height
-                                          : inset + diameter + m.iconGap + std::max(nameWidth, detailWidth) + m.paddingX;
+                                          : lead + diameter + m.iconGap + std::max(nameWidth, detailWidth) + trail;
     const float width = options.compact ? height : internal::ResolveItemWidth(0.0f, next, content);
 
     internal::ApplyNextItemData(next);
-    const internal::ItemState item = internal::ItemBehavior(id, ImVec2(width, height));
+    internal::ItemOptions behavior;
+    behavior.readOnly = options.readOnly;
+    behavior.tabStop = !options.readOnly;
+    behavior.navigable = !options.readOnly;
+    behavior.handCursor = !options.readOnly;
+    internal::ItemState item = internal::ItemBehavior(id, ImVec2(width, height), behavior);
+    if (options.readOnly)
+    {
+        // A display, not a control: it keeps its resting look under the pointer and never activates.
+        item.hoverAmount = 0.0f;
+        item.pressAmount = 0.0f;
+        item.focusAmount = 0.0f;
+        item.focusVisible = false;
+        item.pressed = false;
+    }
     const float radius = height * 0.5f;
     bool cut = false;
     if (item.visible)
     {
         ImDrawList* drawList = window->DrawList;
         const ImRect& rect = item.rect;
-        if (!options.compact)
+        if (!options.compact && !options.readOnly)
             FillRoundRect(drawList, rect.Min, rect.Max, ToU32(internal::NeutralFill(item)), radius);
-        const ImVec2 at(std::round(rect.Min.x + (options.compact ? 0.0f : inset)),
+        const ImVec2 at(std::round(rect.Min.x + (options.compact ? 0.0f : lead)),
                         std::round(rect.GetCenter().y - (options.compact ? height : diameter) * 0.5f));
         const float side = options.compact ? height : diameter;
         const ImRect box(at, ImVec2(at.x + side, at.y + side));
@@ -117,7 +136,7 @@ bool UserChip(const char* label, ImageHandle avatar, const UserChipOptions& opti
         if (!options.compact)
         {
             const float x = box.Max.x + m.iconGap;
-            const float room = std::max(0.0f, rect.Max.x - m.paddingX - x);
+            const float room = std::max(0.0f, rect.Max.x - trail - x);
             const float block = nameLine + detailLine;
             float y = std::round(rect.GetCenter().y - block * 0.5f);
             {
@@ -147,7 +166,7 @@ bool UserChip(const char* label, ImageHandle avatar, const UserChipOptions& opti
             StyledText(options.description, {.style = TextStyle::Footnote, .secondary = true});
         internal::EndPopupTooltip();
     }
-    return item.pressed && !item.disabled;
+    return item.pressed && !item.disabled && !options.readOnly;
 }
 
 } // namespace facet

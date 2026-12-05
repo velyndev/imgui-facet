@@ -11,6 +11,8 @@
 
 #include "facet/core/color.h"
 #include "facet/core/draw.h"
+#include "facet/core/icons.h"
+#include "facet/core/scale.h"
 #include "facet/core/text.h"
 #include "facet/core/theme.h"
 #include "internal/control.h"
@@ -75,13 +77,15 @@ bool IconButton(const char* label, Icon icon, const IconButtonOptions& options)
         }
         if (colors.outline.w > 0.0f)
             internal::DrawOutline(drawList, item.rect, m.radius, colors.outline);
-        const float iconSize = text.IconSize();
+        // The icon on the button's center: the size and the corner both on whole pixels, so an
+        // even icon in an even button has the same room on every side.
+        const float iconSize = options.iconSize > 0.0f ? std::round(Px(options.iconSize)) : text.IconSize();
         const ImVec2 center = item.rect.GetCenter();
         if (options.loading)
             internal::DrawControlSpinner(drawList, center, iconSize, ToU32(colors.content));
         else
-            internal::DrawControlIcon(drawList, icon, std::round(center.x - iconSize * 0.5f), center.y, iconSize,
-                                      ToU32(colors.content));
+            DrawIcon(drawList, icon, ImVec2(std::round(center.x - iconSize * 0.5f), std::round(center.y - iconSize * 0.5f)),
+                     iconSize, ToU32(colors.content));
         internal::DrawItemFocusRing(item, m.radius);
     }
 

@@ -27,9 +27,18 @@ namespace facet
 
 // --- Shell -----------------------------------------------------------------------------------
 
+// How a shell shows its title.
+enum class ShellTitle
+{
+    Standard,  // icon and title at the leading end, the title in Headline
+    Brand,     // the app's mark and name: a larger icon in the accent color and the title in Title1
+               // and the label color, at the leading end (since 0.1)
+};
+
 struct ShellOptions
 {
     Icon icon;                         // before the title; none by default
+    ShellTitle title = ShellTitle::Standard;
     ImVec2 initialSize = {0.0f, 0.0f}; // units; used until a saved size exists; 0 for the token default
     bool centered = true;              // first position, until a saved one exists: the display center
     ScreenCorner corner = ScreenCorner::BottomRight;  // with centered off: the display corner of the first position
@@ -457,6 +466,7 @@ struct CardOptions
     Icon icon;                         // before the title
     float width = 0.0f;                // units; 0 fills the available width
     float height = 0.0f;               // units; 0 fits the content
+    float padding = 0.0f;              // units around the content; 0 for spacing.lg (since 0.1)
 };
 
 // A grouped surface (bgSecondary, card radius), not interactive. The visible label part is the

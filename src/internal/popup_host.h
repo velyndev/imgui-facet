@@ -121,7 +121,8 @@ struct PopupOptions
     PopupKind kind = PopupKind::Popup;
     bool takeFocus = true;             // Popup and Panel: the keyboard focus moves into the level when it
                                        // opens; a completion list passes false so typing stays in the field
-    bool glass = false;                // backdrop blur behind the level (popovers; DESIGN.md dose caps)
+    bool glass = false;                // backdrop blur behind the level (popovers; DESIGN.md dose caps);
+                                       // a level opened on glass (a glass shell, a glass level) takes it too
     ImVec2 size = {0.0f, 0.0f};        // pixels per axis; 0 fits the content
     float minWidth = 0.0f;             // pixels; 0 for none (menus pass overlay.menuMinWidth through Px)
     bool closeOnEscape = true;         // Popup and Modal: Escape closes it; false: the press stops
@@ -151,6 +152,9 @@ void ClosePopupLevel(ImGuiID id);
 
 // True while level `id` is open; false while it fades out after closing.
 bool IsPopupLevelOpen(ImGuiID id);
+// True when level `id` is open and draws on glass (its own option, or taken from the glass it was
+// opened on).
+bool IsPopupLevelGlass(ImGuiID id);
 
 // Submits level `id`. Returns true while it is open: submit its content, then call
 // EndPopupLevel. Returns false while it is closed or closing (a closing level is drawn by the

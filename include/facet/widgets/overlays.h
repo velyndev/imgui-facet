@@ -239,6 +239,10 @@ void DismissToast(ToastId toast);
 
 // Where the toast stack sits; BottomRight until changed. Applies from the next frame.
 void SetToastCorner(ScreenCorner corner);
+// Toasts on glass (the blurred backdrop under the glass tint, the opaque tint where blur is not
+// available) instead of the elevated surface: for an app whose menu is glass, so its
+// notifications match it. Off until changed (since 0.1).
+void SetToastGlass(bool glass);
 
 // --- Drawer --------------------------------------------------------------------------------------
 

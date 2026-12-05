@@ -52,6 +52,15 @@ struct ColorHistory
     int count = 0;                      // valid entries at the front, 0 to kCapacity
 };
 
+// The fields under a color picker (ColorInputs).
+enum class ColorModel
+{
+    Rgb,  // red, green, blue (and alpha); the default
+    Hsv,  // hue, saturation, value
+    Hsl,  // hue, saturation, lightness
+    Hex,  // one #RRGGBB(AA) text field
+};
+
 // --- ColorWell --------------------------------------------------------------------------------
 
 struct ColorWellOptions
@@ -66,6 +75,8 @@ struct ColorWellOptions
     bool mixed = false;                 // a striped swatch until the first edit
     const char* error = nullptr;
     const char* helpText = nullptr;
+    ColorModel inputModel = ColorModel::Rgb;  // the fields under the popover's picker (since 0.1)
+    bool inputModelSwitch = true;       // a menu in front of the fields switches the model (since 0.1)
 };
 
 // A swatch button (with a checkerboard under translucent colors) that opens a ColorPicker in a
@@ -94,6 +105,8 @@ struct ColorPickerOptions
     float width = 0.0f;                 // units; 0 fills up to the default picker width
     bool readOnly = false;
     bool mixed = false;
+    ColorModel inputModel = ColorModel::Rgb;  // the fields of `inputs` (since 0.1)
+    bool inputModelSwitch = true;       // a menu in front of those fields switches the model (since 0.1)
 };
 
 // An inline picker for *color: the square or wheel, a hue bar and an alpha bar, each its own Tab
@@ -102,14 +115,6 @@ struct ColorPickerOptions
 bool ColorPicker(const char* label, ImVec4* color, const ColorPickerOptions& options = {});
 
 // --- ColorInputs ------------------------------------------------------------------------------
-
-enum class ColorModel
-{
-    Rgb,  // red, green, blue (and alpha); the default
-    Hsv,  // hue, saturation, value
-    Hsl,  // hue, saturation, lightness
-    Hex,  // one #RRGGBB(AA) text field
-};
 
 struct ColorInputsOptions
 {

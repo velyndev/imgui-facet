@@ -174,6 +174,7 @@ struct RangeSliderOptions
     bool mixed = false;                 // no handles and no fill until the first edit writes both values
     const char* error = nullptr;
     const char* helpText = nullptr;
+    bool compactValue = false;          // the two values in Caption text, for a longer track in a narrow column (since 0.1)
 };
 
 // Two handles selecting [*low, *high] inside [min, max], following the multi-handle model

@@ -116,7 +116,9 @@ SliderFrame LayoutSliderFrame(ImVec2 origin, const char* label, float width, flo
     // width (control.h). The labelled sliders that start at one x share the widest of those widths
     // (row_layout.h), so their tracks still start at one x; never more than the label's share of
     // this slider, so the control keeps its room.
-    const float minControl = std::max(m.knob * 2.0f, Px(T().layout.minRowControl));
+    // The value is information, so it stays beside a track down to metrics.minSliderTrack, which still
+    // gives the knob room to travel; only a shorter track drops it.
+    const float minControl = std::max(m.knob * 2.0f, Px(T().metrics.minSliderTrack));
     if (f.label.text != nullptr && width < RowFrontLabelColumn() + std::round(Px(T().layout.minRowControl)))
     {
         const float shared = RowLeadingColumn(origin.x, f.label.width);
@@ -128,7 +130,7 @@ SliderFrame LayoutSliderFrame(ImVec2 origin, const char* label, float width, flo
     float column = valueWidth > 0.0f ? std::ceil(valueWidth) + m.valueGap : 0.0f;
     // The sliders of one column share their value column (row_layout.h), so their tracks end at
     // one x and keep one length whatever values they show. Where the shared column would leave the
-    // track shorter than the narrowest row control, the value column is dropped. The sliders of
+    // track shorter than metrics.minSliderTrack, the value column is dropped. The sliders of
     // one column share their label column too, so they all decide alike: every track of the column
     // keeps one start and one end.
     if (column > 0.0f)
