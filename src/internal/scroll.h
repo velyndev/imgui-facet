@@ -212,8 +212,20 @@ bool ScrollAreaBarRects(ImGuiWindow* window, ImGuiAxis axis, ImRect* track, ImRe
 // kScrollFadeSurfaceDepth deep; deeper pushes are
 // reported and ignored (their pops still balance), a pop without a push is reported, and
 // facet::EndFrame reports surfaces still pushed and clears them.
+// A push with a transparent color (alpha 0) marks a translucent surface, the glass of a shell:
+// scroll areas opened on it draw no edge fades, since a fade needs an opaque color to blend into.
 inline constexpr int kScrollFadeSurfaceDepth = 8;
 void PushScrollFadeSurface(const ImVec4& surface);
 void PopScrollFadeSurface();
+
+// True when the innermost fade surface of the current root window is translucent (a glass shell's
+// content). Grouped surfaces drawn there fill with GroupedSurfaceColor() instead of bgSecondary.
+bool OnTranslucentSurface();
+// The fill of a grouped surface (a card, the sidebar) at the cursor, one step up from the surface
+// it sits on: on a translucent surface fill[2], a wash that lets the blur behind the glass show
+// through; on an opaque shell (and in the groups inside it) that wash laid over the surface,
+// opaque; on the page, where nothing is pushed, and in a group on the page, bgSecondary. Read it before the group pushes
+// its own surface.
+ImVec4 GroupedSurfaceColor();
 
 } // namespace facet::internal

@@ -47,17 +47,26 @@ bool RangeSliderImpl(const char* label, Value* low, Value* high, double min, dou
     const double lowValue = low != nullptr ? internal::SliderValueIn(*low) : min;
     const double highValue = high != nullptr ? internal::SliderValueIn(*high) : max;
 
+    // The value column: the low value without the unit it shares with the high one, a bar, the
+    // high value. compactValue sets both in Caption text, measured and drawn alike.
+    const bool compactValue = o.compactValue && !vertical;
     float valueWidth = 0.0f;
+    float lowWidth = 0.0f;
     if (!vertical)
     {
+        if (compactValue)
+            PushTextStyle(TextStyle::Caption);
         const float one = internal::SliderValueWidth(id, min, max, lowValue, o.format, o.formatter, o.formatterUser, integer);
         valueWidth = std::max(one, internal::SliderValueWidth(id, min, max, highValue, o.format, o.formatter,
                                                               o.formatterUser, integer));
+        lowWidth = internal::RangeLowValueWidth(id, min, max, lowValue, o.format, o.formatter, o.formatterUser, integer);
+        if (compactValue)
+            PopTextStyle();
     }
     const float width = vertical ? m.control.height : internal::ResolveItemWidth(o.width, next, kFill);
     const float length = vertical ? Px(o.height > 0.0f ? o.height : T().metrics.faderLength) : 0.0f;
     const internal::SliderFrame frame = internal::LayoutSliderFrame(
-        window->DC.CursorPos, label, width, vertical ? 0.0f : internal::RangeValueColumnWidth(valueWidth), m,
+        window->DC.CursorPos, label, width, vertical ? 0.0f : internal::RangeValueColumnWidth(lowWidth, valueWidth), m,
         o.orientation, length, internal::kSliderColumnRange);
 
     internal::RangeTrackParams params;
@@ -104,7 +113,12 @@ bool RangeSliderImpl(const char* label, Value* low, Value* high, double min, dou
         internal::FormatNumber(highText, sizeof(highText), r.values[1], o.format, o.formatter, o.formatterUser, integer, false);
         if (r.mixedShown)
             lowText[0] = highText[0] = '\0';
-        internal::DrawRangeValueText(drawList, frame.value, valueWidth, lowText, highText, r.disabled);
+        internal::CutSharedUnit(lowText, highText);
+        if (compactValue)
+            PushTextStyle(TextStyle::Caption);
+        internal::DrawRangeValueText(drawList, frame.value, lowWidth, valueWidth, lowText, highText, r.disabled);
+        if (compactValue)
+            PopTextStyle();
     }
     if (!vertical && frame.label.text != nullptr)
         internal::DrawFrontLabel(drawList, frame.label, frame.labelPos, m.control.size, r.disabled);

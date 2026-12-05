@@ -923,6 +923,7 @@ Theme MixThemes(const Theme& a, const Theme& b, float t)
     m.checkboxSize = Lerp(ma.checkboxSize, mb.checkboxSize, t);
     m.sliderTrackHeight = Lerp(ma.sliderTrackHeight, mb.sliderTrackHeight, t);
     m.sliderKnobSize = Lerp(ma.sliderKnobSize, mb.sliderKnobSize, t);
+    m.minSliderTrack = Lerp(ma.minSliderTrack, mb.minSliderTrack, t);
     m.focusRingWidth = Lerp(ma.focusRingWidth, mb.focusRingWidth, t);
     m.hairline = Lerp(ma.hairline, mb.hairline, t);
     m.minHitTarget = Lerp(ma.minHitTarget, mb.minHitTarget, t);

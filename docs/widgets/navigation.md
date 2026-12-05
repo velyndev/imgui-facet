@@ -28,7 +28,8 @@ class SidebarScope;
 class SidebarSectionScope;
 ```
 
-A navigation column on the `bgSecondary` surface with the card radius.
+A navigation column on the `bgSecondary` surface with the card radius; inside a glass shell the
+surface is the `fill[2]` wash and the column draws no edge fades, as a card there.
 
 - **Column.** A scroll area of the scroll core (overlay bars, edge fades on `bgSecondary`), `width`
   wide (0: `containers.sidebarWidth`) and `height` tall (0: the available height). In the rail mode

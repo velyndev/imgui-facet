@@ -475,22 +475,30 @@ bool ShellTitleBar(ImGuiWindow* window, const char* label, bool* open, const She
         internal::MarkStateDirty();
     }
 
-    // Icon and title, centered on the bar.
-    const internal::ControlTextScope text(TextStyle::Headline);
+    // Icon and title at the leading end, centered on the bar's height. A brand title is the app's
+    // mark and name: the icon larger and in the accent color, the title in Title1.
+    const bool brand = options.title == ShellTitle::Brand;
+    const internal::ControlTextScope text(brand ? TextStyle::Title1 : TextStyle::Headline);
+    const char* labelEnd = ImGui::FindRenderedTextEnd(label);
+    const float iconSize = !options.icon.IsValid() ? 0.0f
+                           : brand                 ? std::round(text.IconSize() * 1.1f)
+                                                   : text.IconSize();
+    const float iconGap = options.icon.IsValid() && labelEnd != label ? Px(t.spacing.sm) : 0.0f;
     float x = bar.Min.x + pad;
     const float centerY = bar.GetCenter().y;
+    const ImU32 iconColor = ToU32(brand ? t.colors.accent : t.colors.labelSecondary);
+    const ImU32 titleColor = ToU32(t.colors.label);
     if (options.icon.IsValid())
     {
-        internal::DrawControlIcon(drawList, options.icon, x, centerY, text.IconSize(), ToU32(t.colors.labelSecondary));
-        x += text.IconSize() + Px(t.spacing.sm);
+        internal::DrawControlIcon(drawList, options.icon, x, centerY, iconSize, iconColor);
+        x += iconSize + iconGap;
     }
-    const char* labelEnd = ImGui::FindRenderedTextEnd(label);
     bool cut = false;
     if (labelEnd != label)
     {
         const internal::FittedText shown = internal::FitText(label, labelEnd, std::max(0.0f, titleRight - x));
         cut = shown.truncated;
-        drawList->AddText(ImVec2(x, CenteredTextY(bar.Min.y, bar.GetHeight())), ToU32(t.colors.label), shown.text);
+        drawList->AddText(ImVec2(x, CenteredTextY(bar.Min.y, bar.GetHeight())), titleColor, shown.text);
     }
     internal::CutTextTooltip(window->GetID("##title"), free, dragItem.hovered && drag.mode == 0, false, label, labelEnd,
                              cut);
@@ -524,6 +532,13 @@ bool BeginShell(const char* label, bool* open, const ShellOptions& options)
         rect = ImRect(ImVec2(m.display.Min.x + state.pos.x * m.scale, m.display.Min.y + state.pos.y * m.scale),
                       ImVec2(m.display.Min.x + (state.pos.x + state.size.x) * m.scale,
                              m.display.Min.y + (state.pos.y + state.size.y) * m.scale));
+    // A shell the user cannot resize has the caller's size: a size saved while it was resizable
+    // (by an earlier version of the app) would otherwise stay for good. Only the place comes back.
+    if (!options.resizable)
+    {
+        const ImVec2 size = FirstShellRect(options, m).GetSize();
+        rect.Max = ImVec2(rect.Min.x + size.x, rect.Min.y + size.y);
+    }
     if (drag.mode != 0 && (g.ActiveId != drag.item || !ImGui::IsMouseDown(ImGuiMouseButton_Left)))
         drag.mode = 0;  // released, or another item took the mouse
     if (drag.mode != 0)
@@ -576,14 +591,17 @@ bool BeginShell(const char* label, bool* open, const ShellOptions& options)
         return false;
     }
 
-    // The content: a scroll area under the title bar, inset by the resize bands. Its padding makes
-    // up the rest of spacing.lg, and is never narrower than the focus ring, so rings show whole.
-    const ImVec2 contentMin(shown.Min.x + m.band, shown.Min.y + m.titleHeight);
-    const ImVec2 contentMax(shown.Max.x - m.band, shown.Max.y - m.band);
+    // The content: a scroll area under the title bar, inset by the resize bands (none without
+    // resizing). Its padding makes up the rest of spacing.lg, and is never narrower than the focus
+    // ring, so rings show whole. The inset under the title bar matches the band, so the content
+    // sits spacing.lg from the title bar's hairline as from the other three edges.
+    const float band = options.resizable ? m.band : 0.0f;
+    const ImVec2 contentMin(shown.Min.x + band, shown.Min.y + m.titleHeight + band);
+    const ImVec2 contentMax(shown.Max.x - band, shown.Max.y - band);
     ImGui::SetCursorScreenPos(contentMin);
     internal::ScrollAreaDesc desc;
     desc.size = ImVec2(std::max(1.0f, contentMax.x - contentMin.x), std::max(1.0f, contentMax.y - contentMin.y));
-    desc.padding = std::max(internal::FocusRingOutset(), Px(t.spacing.lg) - m.band);
+    desc.padding = std::max(internal::FocusRingOutset(), Px(t.spacing.lg) - band);
     desc.edgeFades = !glass;
     desc.fadeSurface = t.colors.ElevatedSurface(kShellElevation);
     if (!internal::BeginScrollAreaCore("##content", desc))
@@ -594,9 +612,18 @@ bool BeginShell(const char* label, bool* open, const ShellOptions& options)
     internal::PushScope("BeginShell");
     ShellStack& stack = Shells();
     if (stack.depth >= kShellDepth)
+    {
         ++stack.overflow;
+    }
     else
-        stack.entries[stack.depth++].window = window;
+    {
+        ShellEntry& entry = stack.entries[stack.depth++];
+        entry.window = window;
+        // The content's surface, for the groups inside (scroll.h): on glass translucent, so they
+        // fill with a wash and scroll areas inside draw no fades; otherwise the elevated surface,
+        // which they fill one wash step above.
+        internal::PushScrollFadeSurface(glass ? ImVec4(0.0f, 0.0f, 0.0f, 0.0f) : t.colors.ElevatedSurface(kShellElevation));
+    }
     return true;
 }
 
@@ -607,9 +634,15 @@ void EndShell()
     ShellStack& stack = Shells();
     ImGuiWindow* window = nullptr;
     if (stack.overflow > 0)
+    {
         --stack.overflow;
+    }
     else if (stack.depth > 0)
-        window = stack.entries[--stack.depth].window;
+    {
+        const ShellEntry& entry = stack.entries[--stack.depth];
+        window = entry.window;
+        internal::PopScrollFadeSurface();
+    }
     ImGuiContext& g = *GImGui;
     // The content area is a child of the shell window; a missing End inside it is the caller's
     // and Dear ImGui reports it.

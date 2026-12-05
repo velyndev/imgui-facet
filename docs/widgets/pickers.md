@@ -38,7 +38,8 @@ bool ColorWell(const char* label, ImVec4* color, const ColorWellOptions& options
 
 A field-like swatch button: the label in front, then a field frame with the swatch (a checkerboard
 under translucent colors, the opaque color in its left half) and, with `showHex`, the `#RRGGBB` or
-`#RRGGBBAA` text. A click, Enter, Space or Alt+Down opens a ColorPicker in a popover beside the well
+`#RRGGBBAA` text. A click, Enter, Space or Alt+Down opens a ColorPicker in a glass popover beside the well, with
+`inputModel` as the fields under it and, with `inputModelSwitch` off, no menu that changes them
 (placed as the top of this page describes), with the color from before the opening as its compare color
 and `swatches` under it. The popover follows the well while it scrolls. Escape closes it and
 restores the color from before it opened; a click outside closes it and keeps the edit; the focus

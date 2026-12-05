@@ -174,7 +174,7 @@ segment selected.
   segments have no outline of their own. The pill is accentSubtle,
   metrics.segmentInset inside the track with concentric corners, and the selected label is
   semibold, so the choice does not depend on the tint alone. Hover and press tint a segment inside
-  the same inset; hairline dividers stand between segments where the pill is not. The pill springs
+  the same inset; no dividers stand between the segments. The pill springs
   to a new segment with the standard spring (its leading edge a little faster, so it stretches on
   the way), comes to rest on whole pixels, follows a change of width or scale with the same
   spring, and moves at once with reduced motion. After keyboard input the focus ring sits inside

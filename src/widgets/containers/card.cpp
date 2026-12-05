@@ -32,6 +32,8 @@ struct CardEntry
     bool active = false;    // drawn: inside a frame, in a window that is not skipped
     int backdrop = -1;
     bool pushedFade = false;
+    ImVec4 fill;            // the grouped surface color where the card began (GroupedSurfaceColor)
+    float padding = 0.0f;   // pixels
     float minHeight = 0.0f;
     internal::ContainerInset inset;
 };
@@ -94,12 +96,13 @@ void BeginCard(const char* label, const CardOptions& options)
     const Theme& theme = T();
     const internal::NextItemData next = internal::TakeNextItemData();
     const float width = internal::ResolveItemWidth(options.width, next, kFill);
-    const float padding = Px(theme.spacing.lg);
+    const float padding = Px(options.padding > 0.0f ? options.padding : theme.spacing.lg);
     const bool disabled = (g.CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
     const char* labelEnd = ImGui::FindRenderedTextEnd(label);
     const bool hasHeader = labelEnd != label || options.icon.IsValid();
 
     entry.active = true;
+    entry.padding = padding;
     entry.minHeight = options.height > 0.0f ? Px(options.height) : 0.0f;
     entry.backdrop = internal::BeginContainerBackdrop(window->DrawList);
     internal::BeginContainerInset(&entry.inset, width, padding);
@@ -127,7 +130,10 @@ void BeginCard(const char* label, const CardOptions& options)
     }
     ImGui::Dummy(ImVec2(width, headerHeight));
     internal::OpenContainerInset(entry.inset);
-    internal::PushScrollFadeSurface(theme.colors.bgSecondary);
+    // On glass the card is a wash over the glass, translucent itself, so the areas inside it keep
+    // the translucent surface (no fades); elsewhere they fade into the card's grey.
+    entry.fill = internal::GroupedSurfaceColor();
+    internal::PushScrollFadeSurface(internal::OnTranslucentSurface() ? ImVec4(0.0f, 0.0f, 0.0f, 0.0f) : entry.fill);
     entry.pushedFade = true;
 }
 
@@ -156,9 +162,9 @@ void EndCard()
         internal::EndContainerBackdrop(entry.backdrop);
         return;
     }
-    const ImRect frame = internal::EndContainerInset(entry.inset, Px(T().spacing.lg), entry.minHeight);
+    const ImRect frame = internal::EndContainerInset(entry.inset, entry.padding, entry.minHeight);
     internal::ContainerBackdropBehind(entry.backdrop);
-    FillRect(entry.inset.window->DrawList, frame.Min, frame.Max, ToU32(T().colors.bgSecondary), Px(T().radii.card));
+    FillRect(entry.inset.window->DrawList, frame.Min, frame.Max, ToU32(entry.fill), Px(T().radii.card));
     internal::EndContainerBackdrop(entry.backdrop);
 }
 

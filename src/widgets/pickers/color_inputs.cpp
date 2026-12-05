@@ -278,8 +278,9 @@ bool ColorInputs(const char* label, ImVec4* color, const ColorInputsOptions& opt
     ImGuiID fieldIds[kColorInputsMaxFields] = {};
     if (model == ColorModel::Hex)
     {
-        // "#" in front of the digits; the space keeps it apart from the "##" that starts the id.
-        std::snprintf(labels[0], sizeof(labels[0]), "# ##hex");
+        // The field has no label of its own: "#" is drawn in front of it at its text width (a
+        // field's label would take the label column of a settings row and stand far from it).
+        std::snprintf(labels[0], sizeof(labels[0]), "##hex");
         fieldIds[0] = ImGui::GetID(labels[0]);
     }
     else
@@ -370,6 +371,14 @@ bool ColorInputs(const char* label, ImVec4* color, const ColorInputsOptions& opt
     const char* fieldError = options.error != nullptr ? "" : nullptr;
     if (model == ColorModel::Hex)
     {
+        internal::FrontLabel hash;
+        {
+            internal::ControlTextScope text(m);
+            hash = internal::MeasureFrontLabel("#", m.size, right - x, internal::FrontLabelFit::Text);
+        }
+        internal::DrawFrontLabel(window->DrawList, hash, ImVec2(x, CenteredTextY(fieldsY, m.height)), m.size,
+                                 disabled);
+        x += std::round(hash.width);
         ImGui::SetCursorScreenPos(ImVec2(x, fieldsY));
         ImGui::SetNextItemWidth(right - x);
         std::uint32_t hex = PackHex(edited, options.alpha);

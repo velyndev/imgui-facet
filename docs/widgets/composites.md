@@ -148,7 +148,10 @@ A pill with the avatar (initials of the name while there is no ready image, a sk
 loads), the name and the description line; with a description the pill grows to hold both lines.
 `showStatus` adds the status dot of `status` on the avatar. `compact` draws the avatar alone with the
 name and description as its tooltip. A click, Space or Enter activates it; a name cut by a set width
-shows in full on hover and focus. Status: ready.
+shows in full on hover and focus. With `readOnly` it only shows the account: no pill, so the avatar
+starts at the item's edge and lines up with the surface it sits on (a sidebar, a card), no hover or
+press look, no hand cursor, no focus and no Tab stop, and it never returns true, for a place where a
+click would have nothing to open. Status: ready.
 
 ### ProfileSwitcher
 
@@ -284,7 +287,8 @@ into view (`ImGui::SetScrollHereY`) when it lies outside its window's visible pa
 `accentSubtle` fill marks it from one frame later (the row's height is measured in the frame it is
 submitted): it holds for `motion.feedbackHold` and fades out over `motion.durationSlow`, through the
 animation store, so with reduced motion it disappears at once after the hold. The fill is drawn
-behind the row's content. Escape belongs to the search field the caller uses: with `SearchField`
+behind the row's content and reaches `spacing.sm` past the row at both sides and `spacing.xs` above
+and below it, so the label and the last control keep room inside it. Escape belongs to the search field the caller uses: with `SearchField`
 the first Escape clears the query (every row shows again) and the next one leaves the field.
 
 Up to four searches can be open inside each other; a deeper one lets every row through. Begin pushes

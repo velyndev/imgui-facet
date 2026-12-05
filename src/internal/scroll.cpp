@@ -20,6 +20,7 @@
 #include "internal/scroll.h"
 
 #include <algorithm>
+#include <cstring>
 #include <cfloat>
 #include <cmath>
 #include <numbers>
@@ -847,7 +848,8 @@ bool BeginScrollAreaCore(ImGuiID id, const ScrollAreaDesc& desc)
     open = OpenArea();
     open.window = window->ID;
     open.surface = surface;
-    open.edgeFades = desc.edgeFades;
+    // A translucent surface has no color for a fade to blend into.
+    open.edgeFades = desc.edgeFades && surface.w > 0.0f;
     open.horizontal = desc.horizontal;
 
     // The gutters (scroll.h): the content keeps clear of the edges the bars run on. The padding
@@ -1177,6 +1179,48 @@ void PushScrollFadeSurface(const ImVec4& surface)
     const ImGuiWindow* root = window != nullptr && window->RootWindow != nullptr ? window->RootWindow : window;
     core.surfaceRoots[core.surfaceDepth] = root != nullptr ? root->ID : 0;
     core.surfaces[core.surfaceDepth++] = surface;
+}
+
+bool OnTranslucentSurface()
+{
+    if (ImGui::GetCurrentContext() == nullptr || GImGui->CurrentWindow == nullptr)
+        return false;
+    const ScrollCore& core = Core();
+    const ImGuiWindow* window = GImGui->CurrentWindow;
+    const ImGuiWindow* root = window->RootWindow != nullptr ? window->RootWindow : window;
+    for (int i = core.surfaceDepth - 1; i >= 0; --i)
+    {
+        if (core.surfaceRoots[i] == 0 || core.surfaceRoots[i] == root->ID)
+            return core.surfaces[i].w <= 0.0f;
+    }
+    return false;
+}
+
+ImVec4 GroupedSurfaceColor()
+{
+    const Colors& c = T().colors;
+    if (ImGui::GetCurrentContext() == nullptr || GImGui->CurrentWindow == nullptr)
+        return c.bgSecondary;
+    const ScrollCore& core = Core();
+    const ImGuiWindow* window = GImGui->CurrentWindow;
+    const ImGuiWindow* root = window->RootWindow != nullptr ? window->RootWindow : window;
+    for (int i = core.surfaceDepth - 1; i >= 0; --i)
+    {
+        if (core.surfaceRoots[i] != 0 && core.surfaceRoots[i] != root->ID)
+            continue;
+        const ImVec4& surface = core.surfaces[i];
+        if (surface.w <= 0.0f)
+            return c.fill[2];
+        // In a group on the page (a card fills with bgSecondary there) a nested group keeps that grey.
+        if (std::memcmp(&surface, &c.bgSecondary, sizeof(ImVec4)) == 0)
+            return c.bgSecondary;
+        // On another opaque surface (a shell without glass) the wash is laid over it: as much a
+        // step up as on glass, and opaque, so scroll areas inside can still fade into it.
+        const float a = std::clamp(c.fill[2].w, 0.0f, 1.0f);
+        return ImVec4(surface.x + (c.fill[2].x - surface.x) * a, surface.y + (c.fill[2].y - surface.y) * a,
+                      surface.z + (c.fill[2].z - surface.z) * a, 1.0f);
+    }
+    return c.bgSecondary;
 }
 
 void PopScrollFadeSurface()

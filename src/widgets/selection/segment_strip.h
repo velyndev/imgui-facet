@@ -23,9 +23,8 @@
 // disabled, no fill while read-only). The selected segment (Choice) sits on the selection pill in
 // accentSubtle, metrics.segmentInset inside the track and concentric with it; latched segments
 // (Latches) get the same shape as a still highlight that fades in. Labels of selected or latched
-// segments are semibold (PushPillLabelStyle). Hairline dividers in separator stand between
-// neighbouring segments that are not selected. Hover and press tint a segment with fill[2] and fill[1]
-// inside the same inset.
+// segments are semibold (PushPillLabelStyle). No dividers stand between segments. Hover and press
+// tint a segment with fill[2] and fill[1] inside the same inset.
 //
 // Edges sit on whole pixels, so the pill comes to rest on whole pixels; it animates relative to
 // the window, so scrolling does not animate it, and it follows a change of width or scale with its

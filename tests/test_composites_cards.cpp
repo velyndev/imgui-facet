@@ -827,6 +827,41 @@ TEST_CASE("User chip: it activates, compact is a circle of the control height, a
     CHECK(session.ItemRect("chip").GetHeight() > facet::ControlHeight(facet::ControlSize::Regular));
 }
 
+TEST_CASE("User chip: read-only it shows the account but never activates, takes no focus and keeps its look")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    int presses = 0;
+    session.SetUi([&] {
+        ImGui::Button("before");
+        session.Track("before");
+        if (facet::UserChip("Profile 1", facet::ImageHandle{}, {.description = "Placeholder", .readOnly = true}))
+            ++presses;
+        session.Track("chip");
+        ImGui::Button("after");
+        session.Track("after");
+        (void)facet::UserChip("Profile 1###button", facet::ImageHandle{}, {.description = "Placeholder"});
+        session.Track("button");
+    });
+    session.Frames(2);
+    // Without the pill it is narrower by the pill's padding at both ends: avatar and text only.
+    CHECK(session.ItemRect("chip").GetWidth() < session.ItemRect("button").GetWidth() - facet::Px(4.0f));
+    CHECK(session.ItemRect("chip").GetHeight() == doctest::Approx(session.ItemRect("button").GetHeight()));
+    session.Click(session.ItemCenter("chip"));
+    session.Frames(2);
+    CHECK(presses == 0);
+    // Tab goes from the button before it straight to the button after it.
+    session.Click(session.ItemCenter("before"));
+    session.KeyPress(ImGuiKey_Tab);
+    session.KeyPress(ImGuiKey_Tab);
+    session.Frames(2);
+    CHECK(ImGui::GetCurrentContext()->NavId == session.ItemId("after"));
+    // The pointer over it changes nothing about its look: no hover fill, no hand cursor.
+    session.MouseMove(session.ItemCenter("chip"));
+    session.Frames(3);
+    CHECK(ImGui::GetMouseCursor() == ImGuiMouseCursor_Arrow);
+}
+
 // ---- ProfileSwitcher ----------------------------------------------------------------------------
 
 namespace

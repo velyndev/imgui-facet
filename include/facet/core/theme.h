@@ -211,7 +211,8 @@ struct Metrics
     float checkboxSize = 16.0f;
 
     float sliderTrackHeight = 4.0f;
-    float sliderKnobSize = 18.0f;
+    float sliderKnobSize = 14.0f;  // knob diameter at the Regular size, half its control height
+    float minSliderTrack = 64.0f;  // shortest track that keeps the value text beside it; shorter, the value column goes (since 0.1)
 
     float focusRingWidth = 2.0f;  // the keyboard focus ring, the one stroke wider than a hairline around a control
     float hairline = 1.0f;        // every outline and divider; rendered as at least one physical pixel

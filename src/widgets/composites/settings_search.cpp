@@ -11,7 +11,8 @@
 // accentSubtle fill behind the row that holds for motion.feedbackHold and then fades out over
 // motion.durationSlow (the animation store, so reduced motion ends it without a fade). The fill is
 // drawn before the row's content with the row height measured in the previous frame, so it sits
-// behind the row without splitting the draw list.
+// behind the row without splitting the draw list, and reaches spacing.sm past the row at both sides
+// and spacing.xs above and below it.
 //
 // Hit counts: kept per search name (ImHashStr with seed 0, not the id stack) and section in a list
 // that grows only when a new name or section appears; the frame hook in settings_frame.cpp turns
@@ -295,9 +296,12 @@ bool SettingsSearchMatch(const char* label, const SettingsSearchMatchOptions& op
                                    t.motion.durationSlow);
         if (amount > 0.0f && record.flashHeight > 0.0f)
         {
-            const float pad = std::round(Px(t.spacing.xs));
-            const ImVec2 min(window->DC.CursorPos.x - pad, top - pad);
-            const ImVec2 max(window->WorkRect.Max.x, top + record.flashHeight + pad);
+            // Past the row by spacing.sm at the sides and spacing.xs above and below, so the label
+            // and the last control keep room inside the fill, like the content of a list row.
+            const float padX = std::round(Px(t.spacing.sm));
+            const float padY = std::round(Px(t.spacing.xs));
+            const ImVec2 min(window->DC.CursorPos.x - padX, top - padY);
+            const ImVec2 max(window->WorkRect.Max.x + padX, top + record.flashHeight + padY);
             const ImVec4 fill = t.colors.accentSubtle;
             FillRect(window->DrawList, min, max, ToU32(WithAlpha(fill, fill.w * amount)), Px(t.radii.control));
         }

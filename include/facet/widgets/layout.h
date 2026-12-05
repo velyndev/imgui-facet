@@ -294,13 +294,17 @@ struct SettingsRowOptions
     bool modified = false;             // marks a value that differs from its default
     bool resetButton = false;          // with modified: a reset button at the end; read SettingsRowResetPressed
     float labelWidth = 0.0f;           // units; label column with its gap; 0 for layout.labelColumn
+    Align controlAlign = Align::Start; // where controls narrower than the control column sit (since 0.1)
 };
 
 // A label column and a control column within the available width (also in a table cell),
 // laid out by LayoutLabeledRow: the control follows the label, or sits under it when the row is
 // too narrow. Pushes the label on the id stack until EndSettingsRow, so the control can use
 // "##value". One control fills the control column; for several side by side, put a horizontal
-// BeginStack in it. EndSettingsRow is always called; the row is the last item after it.
+// BeginStack in it. With controlAlign End or Center the control column is such a stack already:
+// compact controls (a switch, a color well, buttons) take their own widths and sit at the
+// column's end or middle, while a field (a slider, a dropdown) still fills the column.
+// EndSettingsRow is always called; the row is the last item after it.
 void BeginSettingsRow(const char* label, const SettingsRowOptions& options = {});
 void EndSettingsRow();
 

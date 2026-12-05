@@ -511,7 +511,11 @@ clear button at its end (not a Tab stop); Backspace or Delete on the focused slo
 would get narrower than `metrics.numberFieldWidth` each. Facet does not look for conflicts itself
 (validation belongs to the caller): call `FindChordConflict` with the chords and pass the result as
 `error`; the demo page shows this. Every write returns true once and ends one edit session
-(`IsItemEditCommitted`). Status: ready.
+(`IsItemEditCommitted`). `compact` makes a key chip for a row of other controls: one slot as wide
+as what it shows (the caps of its chord, the placeholder, or the held keys while it listens) plus the
+field padding, at least as wide as it is high, without the clear button (Backspace or Delete on the
+focused chip clears it); `showMode` and `showAlternate` are ignored, so a mode belongs in the caller's
+own popover (a `KeybindModeSelector` there). Status: ready.
 
 ### Rating
 

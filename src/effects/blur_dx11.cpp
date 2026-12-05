@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 #include "effects/blur_pass.h"
 #include "facet/core/color.h"
@@ -24,6 +25,7 @@
 #include "facet/core/scale.h"
 #include "facet/core/theme.h"
 #include "internal/device.h"
+#include "internal/glass.h"
 #include "internal/subsystem.h"
 
 namespace facet
@@ -103,9 +105,44 @@ void InvalidateBlurDeviceObjects()
     State().pass.InvalidateDeviceObjects();
 }
 
+// The vertices of this frame that sample the blurred backdrop, by draw list, so a motion that
+// moves them (a popup's scale) can map them onto the backdrop again (RemapGlassUVs).
+struct GlassVertices
+{
+    const ImDrawList* drawList = nullptr;
+    int begin = 0;
+    int end = 0;
+};
+
+std::vector<GlassVertices>& GlassRanges()
+{
+    static std::vector<GlassVertices> ranges;
+    return ranges;
+}
+
+// Maps vertices [begin, end) of `drawList` onto the viewport-sized blurred backdrop.
+void MapGlassUVs(ImDrawList* drawList, int begin, int end)
+{
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const ImVec2 origin = viewport->Pos;
+    const ImVec2 inverseSize(1.0f / std::max(1.0f, viewport->Size.x), 1.0f / std::max(1.0f, viewport->Size.y));
+    for (int i = std::max(0, begin); i < std::min(end, drawList->VtxBuffer.Size); ++i)
+    {
+        ImDrawVert& vertex = drawList->VtxBuffer[i];
+        vertex.uv = ImVec2((vertex.pos.x - origin.x) * inverseSize.x, (vertex.pos.y - origin.y) * inverseSize.y);
+    }
+}
+
+void RecordGlassVertices(ImDrawList* drawList, int begin, int end)
+{
+    if (end > begin)
+        GlassRanges().push_back({drawList, begin, end});
+}
+
 void BlurNewFrame()
 {
     State().pass.ReleaseRetired(FrameIndex());
+    GlassRanges().clear();
 }
 
 struct ResolvedGlass
@@ -212,13 +249,8 @@ void DrawGlass(ImDrawList* drawList, ImVec2 pMin, ImVec2 pMax, float radius, con
     drawList->PushDrawFlag(ImDrawFlags_UseTexForRoundCorners, false);
     const int firstVertex = drawList->VtxBuffer.Size;
     FillRect(drawList, pMin, pMax, IM_COL32_WHITE, radius);
-    const ImVec2 origin = viewport->Pos;
-    const ImVec2 inverseSize(1.0f / std::max(1.0f, viewport->Size.x), 1.0f / std::max(1.0f, viewport->Size.y));
-    for (int i = firstVertex; i < drawList->VtxBuffer.Size; ++i)
-    {
-        ImDrawVert& vertex = drawList->VtxBuffer[i];
-        vertex.uv = ImVec2((vertex.pos.x - origin.x) * inverseSize.x, (vertex.pos.y - origin.y) * inverseSize.y);
-    }
+    internal::MapGlassUVs(drawList, firstVertex, drawList->VtxBuffer.Size);
+    internal::RecordGlassVertices(drawList, firstVertex, drawList->VtxBuffer.Size);
     drawList->PopDrawFlag();
     drawList->PopTexture();
 
@@ -234,6 +266,44 @@ bool GlassAvailable()
 
 namespace internal
 {
+
+void RemapGlassUVs(ImDrawList* drawList, int vertexBegin, int vertexEnd)
+{
+    if (drawList == nullptr)
+        return;
+    for (const GlassVertices& range : GlassRanges())
+    {
+        if (range.drawList == drawList)
+            MapGlassUVs(drawList, std::max(range.begin, vertexBegin), std::min(range.end, vertexEnd));
+    }
+}
+
+bool FillGlassTriangle(ImDrawList* drawList, ImVec2 a, ImVec2 b, ImVec2 c)
+{
+    if (drawList == nullptr || !GlassAvailable() || DeviceContext() == nullptr)
+        return false;
+    // The same output DrawGlass maps onto its panel; the panel before this shape recorded the
+    // capture, so the output holds this frame's blur when the shape is rendered.
+    const ImGuiIO& io = ImGui::GetIO();
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const ImVec2 framebufferScale(io.DisplayFramebufferScale.x > 0.0f ? io.DisplayFramebufferScale.x : 1.0f,
+                                  io.DisplayFramebufferScale.y > 0.0f ? io.DisplayFramebufferScale.y : 1.0f);
+    const int width = static_cast<int>(std::lround(viewport->Size.x * framebufferScale.x));
+    const int height = static_cast<int>(std::lround(viewport->Size.y * framebufferScale.y));
+    ID3D11ShaderResourceView* output = State().pass.EnsureOutput(width, height, FrameIndex());
+    if (output == nullptr)
+        return false;
+
+    drawList->PushTexture(ImTextureRef(static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(output))));
+    const int firstVertex = drawList->VtxBuffer.Size;
+    drawList->AddTriangleFilled(a, b, c, IM_COL32_WHITE);
+    MapGlassUVs(drawList, firstVertex, drawList->VtxBuffer.Size);
+    RecordGlassVertices(drawList, firstVertex, drawList->VtxBuffer.Size);
+    drawList->PopTexture();
+    const ResolvedGlass glass = Resolve(GlassSpec{});
+    drawList->AddTriangleFilled(a, b, c, ToU32(WithAlpha(glass.tint, glass.tintOpacity)));
+    return true;
+}
 
 Subsystem BlurSubsystem()
 {

@@ -6,6 +6,11 @@
 // Layout, left to right inside the widget width: the visible label (rule 6), the primary slot,
 // the alternate slot (showAlternate), the KeybindModeSelector (showMode, selection.h) when it
 // fits beside the slots, else on the line below them; the message line under the slots.
+//
+// compact: one slot as wide as what it shows (the caps of its chord, the placeholder, or the caps
+// held while it listens) plus the field padding, never narrower than it is high, without the clear
+// button; Backspace and Delete clear it. Its default width is that content width, so in a stack it
+// stands beside other controls like a button.
 
 #include "facet/widgets/inputs.h"
 
@@ -137,16 +142,36 @@ bool KeybindCapture(const char* label, Keybind* bind, const KeybindCaptureOption
     const bool disabled = ((next.itemFlags | g.CurrentItemFlags) & ImGuiItemFlags_Disabled) != 0;
     const bool readOnly = options.readOnly || bind == nullptr || ((next.itemFlags | g.CurrentItemFlags) & ImGuiItemFlags_ReadOnly) != 0;
     const char* placeholder = options.placeholder != nullptr ? options.placeholder : GetStrings().unbound;
-    const int slotCount = options.showAlternate ? 2 : 1;
+    const bool compact = options.compact;
+    const bool showMode = options.showMode && !compact;
+    const int slotCount = options.showAlternate && !compact ? 2 : 1;
 
-    // 2. Width and layout.
-    const float width = internal::ResolveItemWidth(options.width, next, kFill);
+    // 2. Width and layout. A compact chip is as wide as what it shows, a full one fills.
+    float defaultWidth = kFill;
+    if (compact)
+    {
+        const bool listening = state.capture.Listening() && state.listeningSlot == 0;
+        const ImGuiKeyChord shown = listening ? state.capture.Held() : (bind != nullptr ? bind->primary : ImGuiKey_None);
+        float content = 0.0f;
+        {
+            const internal::ControlTextScope text(m);
+            if (shown != ImGuiKey_None)
+                content = internal::MeasureKeyCaps(shown, m.size);
+            else
+                content = ImGui::CalcTextSize(listening ? GetStrings().listening : placeholder).x;
+            const char* labelEnd = ImGui::FindRenderedTextEnd(label);
+            if (labelEnd != label)
+                content += ImGui::CalcTextSize(label, labelEnd).x + m.iconGap;
+        }
+        defaultWidth = std::max(m.height, std::ceil(content + m.fieldPadding * 2.0f));
+    }
+    const float width = internal::ResolveItemWidth(options.width, next, defaultWidth);
     const internal::FrontLabel front = internal::MeasureFrontLabel(label, m.size, width);
     const float gap = std::round(Px(t.spacing.sm));
     const float slotsLeft = front.width;
     float slotsWidth = std::max(1.0f, width - front.width);
     bool modeBeside = false;
-    if (options.showMode && state.modeWidth > 0.0f)
+    if (showMode && state.modeWidth > 0.0f)
     {
         const float slotMinimum = std::round(Px(t.metrics.numberFieldWidth)) * static_cast<float>(slotCount);
         if (slotsWidth - state.modeWidth - gap >= slotMinimum)
@@ -263,7 +288,7 @@ bool KeybindCapture(const char* label, Keybind* bind, const KeybindCaptureOption
 
         // The clear button, while there is something to clear. A left press on it also ends
         // listening (the capture lets the press through), then the release clears.
-        const bool clearShown = !readOnly && !item.disabled && (shownChord != ImGuiKey_None || listening);
+        const bool clearShown = !compact && !readOnly && !item.disabled && (shownChord != ImGuiKey_None || listening);
         const float buttonsWidth = clearShown ? std::round(Px(internal::TextFieldSlotButtonsWidth(1, m.size))) : 0.0f;
         const float gapXs = std::round(Px(t.spacing.xs));
         if (clearShown)
@@ -327,7 +352,7 @@ bool KeybindCapture(const char* label, Keybind* bind, const KeybindCaptureOption
 
     // The bind mode selector.
     float lineBottom = origin.y + m.height;
-    if (options.showMode)
+    if (showMode)
     {
         BindMode mode = bind != nullptr ? bind->mode : BindMode::Hold;
         const ImVec2 at = modeBeside ? ImVec2(slotsRect.Max.x + gap, origin.y)

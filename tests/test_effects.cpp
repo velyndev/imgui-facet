@@ -22,6 +22,7 @@
 #include "effects/d3d11_state.h"
 #include "effects/shadow_atlas.h"
 #include "effects/shadow_math.h"
+#include "internal/glass.h"
 #include "support/session.h"
 
 using Microsoft::WRL::ComPtr;
@@ -828,6 +829,42 @@ TEST_CASE("Glass follows device invalidation and recreation")
     CHECK(facet::GlassAvailable());
     facet::Shutdown();
     CHECK_FALSE(facet::GlassAvailable());
+}
+
+TEST_CASE("Glass moved after it was drawn samples the backdrop where it shows once remapped")
+{
+    const facet::test::Session session(kEffectsSession);
+    REQUIRE(session.Ready());
+    REQUIRE(facet::GlassAvailable());
+    {
+        ImDrawList drawList(ImGui::GetDrawListSharedData());
+        drawList._ResetForNewFrame();
+        drawList.PushClipRect(ImVec2(0.0f, 0.0f), ImVec2(400.0f, 400.0f));
+        const int begin = drawList.VtxBuffer.Size;
+        facet::DrawGlass(&drawList, ImVec2(100.0f, 100.0f), ImVec2(200.0f, 160.0f), 0.0f);
+        const int end = drawList.VtxBuffer.Size;
+        REQUIRE(end > begin);
+        // A popup's motion moves every vertex (here 30 pixels to the right and 20 down).
+        for (int i = begin; i < end; ++i)
+        {
+            drawList.VtxBuffer[i].pos.x += 30.0f;
+            drawList.VtxBuffer[i].pos.y += 20.0f;
+        }
+        facet::internal::RemapGlassUVs(&drawList, begin, end);
+        // Every vertex that samples the backdrop maps its own position onto the viewport again.
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        int sampled = 0;
+        for (int i = begin; i < end; ++i)
+        {
+            const ImDrawVert& v = drawList.VtxBuffer[i];
+            if (v.col != IM_COL32_WHITE)
+                continue;  // the tint, the shadow and the hairline sample nothing
+            ++sampled;
+            CHECK(v.uv.x == doctest::Approx((v.pos.x - viewport->Pos.x) / viewport->Size.x));
+            CHECK(v.uv.y == doctest::Approx((v.pos.y - viewport->Pos.y) / viewport->Size.y));
+        }
+        CHECK(sampled >= 4);
+    }
 }
 
 TEST_CASE("Glass records its shadow after the backdrop capture")

@@ -116,6 +116,7 @@ struct ToastSystem
     std::uint64_t sequence = 0;
     ScreenCorner corner = ScreenCorner::BottomRight;
     ScreenCorner pendingCorner = ScreenCorner::BottomRight;
+    bool glass = false;                 // SetToastGlass
     bool inFrame = false;               // between the family's NewFrame and EndFrame hooks
     std::uint32_t actionToast = 0;      // the toast whose action button was activated
     std::uint64_t actionFrame = 0;      // the facet frame on which ToastActionPressed reports it
@@ -311,9 +312,18 @@ bool DrawToast(ToastEntry& entry, const ToastLayout& layout, ImGuiWindow* window
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     drawList->PushClipRect(viewport->Pos, ImVec2(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y),
                            false);
-    DrawElevation(drawList, rect.Min, rect.Max, radius, 2);
-    FillRect(drawList, rect.Min, rect.Max, ToU32(theme.colors.ElevatedSurface(2)), radius);
-    StrokeRect(drawList, rect.Min, rect.Max, ToU32(theme.colors.separator), radius, HairlineThickness());
+    if (System().glass)
+    {
+        GlassSpec spec;
+        spec.shadow = ElevationShadow(2);
+        DrawGlass(drawList, rect.Min, rect.Max, radius, spec);
+    }
+    else
+    {
+        DrawElevation(drawList, rect.Min, rect.Max, radius, 2);
+        FillRect(drawList, rect.Min, rect.Max, ToU32(theme.colors.ElevatedSurface(2)), radius);
+        StrokeRect(drawList, rect.Min, rect.Max, ToU32(theme.colors.separator), radius, HairlineThickness());
+    }
     drawList->PopClipRect();
 
     // The body takes the drag; the buttons, submitted after it, take their own clicks.
@@ -329,8 +339,13 @@ bool DrawToast(ToastEntry& entry, const ToastLayout& layout, ImGuiWindow* window
     const float firstLine = rect.Min.y + layout.padding;
     if (layout.iconSize > 0.0f)
     {
-        const float lineHeight = MeasureText(TextStyle::Body, "Ag").y;
-        DrawControlIcon(drawList, icon, rect.Min.x + layout.padding, firstLine + lineHeight * 0.5f, layout.iconSize,
+        // On the middle of the title's capitals, where the eye reads the line's center, not on the
+        // middle of the line box, which the descenders pull below them.
+        PushTextStyle(TextStyle::Body);
+        const float box = ImGui::GetTextLineHeight();
+        const float capsCenter = firstLine + box * 0.5f - CenteredTextY(0.0f, box);
+        PopTextStyle();
+        DrawControlIcon(drawList, icon, rect.Min.x + layout.padding, capsCenter, layout.iconSize,
                         ToU32(ToneColor(entry.tone)));
     }
     const float textX = rect.Min.x + layout.textX;
@@ -713,6 +728,11 @@ void DismissToast(ToastId toast)
 void SetToastCorner(ScreenCorner corner)
 {
     System().pendingCorner = corner;
+}
+
+void SetToastGlass(bool glass)
+{
+    System().glass = glass;
 }
 
 } // namespace facet

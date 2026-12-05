@@ -452,6 +452,45 @@ TEST_CASE("KeybindCapture: Enter on the focused slot listens; Backspace and Dele
     CHECK(bind.primary == ImGuiKey_None);
 }
 
+TEST_CASE("KeybindCapture compact: a chip as wide as its chord beside other controls, cleared by Backspace")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    facet::Keybind bind{.primary = ImGuiKey_F5};
+    bool on = true;
+    session.SetUi([&] {
+        ImGui::Button("before");
+        session.Track("before");
+        facet::BeginStack("##row", {.orientation = facet::Orientation::Horizontal});
+        facet::KeybindCapture("##bind", &bind, {.showMode = true, .placeholder = "None", .compact = true});
+        session.Track("bind");
+        facet::Toggle("##on", &on);
+        session.Track("on");
+        facet::EndStack();
+    });
+    session.Frames(3);
+    const ImRect chip = session.ItemRect("bind");
+    // As wide as one key cap and the padding: far narrower than a field, and one line high.
+    CHECK(chip.GetWidth() < facet::Px(80.0f));
+    CHECK(chip.GetWidth() >= chip.GetHeight());
+    CHECK(chip.GetHeight() == doctest::Approx(facet::ControlHeight(facet::ControlSize::Regular)));
+    CHECK(session.ItemRect("on").Min.x > chip.Max.x);
+    // A click listens and takes the next chord.
+    session.Click(chip.GetCenter());
+    session.KeyPress(ImGuiKey_G);
+    session.Frames(2);
+    CHECK(bind.primary == ImGuiKey_G);
+    // No clear button: Backspace on the focused chip clears it.
+    session.Click(session.ItemCenter("before"));
+    session.KeyPress(ImGuiKey_Tab);
+    session.KeyPress(ImGuiKey_Tab);
+    session.KeyPress(ImGuiKey_Backspace);
+    CHECK(bind.primary == ImGuiKey_None);
+    session.Frames(2);
+    // Unbound it shows the placeholder, still a chip.
+    CHECK(session.ItemRect("bind").GetWidth() < facet::Px(80.0f));
+}
+
 TEST_CASE("KeybindCapture takes modifiers alone only when allowed, and mouse buttons when allowed")
 {
     facet::test::Session session;

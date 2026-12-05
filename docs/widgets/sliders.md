@@ -17,7 +17,7 @@ start and end at one x whatever their labels and values say. A slider narrower t
 column plus `layout.minRowControl` gives its label only the text width, at most half the widget;
 the labelled sliders that start at one x then share the widest of those widths, so a narrow column
 of sliders still starts its tracks at one x. Where the shared value column would leave a track
-shorter than `layout.minRowControl`, every slider of that column drops its value text alike.
+shorter than `metrics.minSliderTrack`, every slider of that column drops its value text alike.
 
 ## The look
 
@@ -80,7 +80,7 @@ bool Slider(const char* label, int* value, int min, int max, const SliderOptions
 A track with an accent fill and a round knob, the visible label in front and the formatted value at
 the end, inside the widget width (the available width by default). The value column is as wide as
 the widest of the two range ends and the values shown so far, so it does not jitter; it gives way
-when the track would get shorter than the `layout.minRowControl` token (for every slider of its
+when the track would get shorter than the `metrics.minSliderTrack` token (for every slider of its
 column at once), and the label is cut at
 half the width with its full text on hover and keyboard focus. A track shorter than its knob gets
 a smaller knob, so nothing leaves the row. Ticks closer than three tick sizes are thinned. The knob follows the control size (Small, Regular, Large) and sits on whole
@@ -175,9 +175,11 @@ bool RangeSlider(const char* label, int* low, int* high, int min, int max, const
 ```
 
 Two handles selecting `[*low, *high]` on the shared slider track, with the label in front and both
-values at the end (low, a short bar, high; each in a column as wide as the widest value, so the
-row does not jitter). Handle 0 is `*low`, handle 1 `*high`; each is its own item under the widget
-id with its own Tab stop and round focus ring.
+values at the end (low, a bar as long as a hyphen, high; each in a column as wide as the widest value, so the
+row does not jitter). The unit both values end in is written once, after the high value ("40", the
+bar, "120 ms"), so it takes no track length twice; `compactValue` sets both values in Caption text
+for a longer track in a narrow column. Handle 0 is `*low`, handle 1 `*high`; each is its own item
+under the widget id with its own Tab stop and round focus ring.
 
 - **Pointer:** a press on a knob grabs it without moving it; a press on the filled span grabs
   the span (with `dragSpan`), which moves both handles and keeps their distance in value units; a

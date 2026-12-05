@@ -220,7 +220,8 @@ Queued notifications that `facet::EndFrame` draws in a corner of the display, af
   focus on its first button; Tab moves between its buttons. When a focused toast goes, the focus
   returns to the window under it.
 - `IsToastVisible` is true from `ShowToast` until the toast is dismissed, also while it still waits in
-  the queue. `SetToastCorner` applies from the next frame.
+  the queue. `SetToastCorner` applies from the next frame. `SetToastGlass(true)` draws the toasts on
+  glass, for an app whose menu is glass, so its notifications match it.
 - **Motion:** a toast fades and slides in from the edge over `motion.popupOpen` and fades out over
   `motion.popupClose`; under reduced motion it appears, moves and leaves at once.
 

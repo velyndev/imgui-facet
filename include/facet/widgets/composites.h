@@ -560,10 +560,12 @@ struct UserChipOptions
     Tone status = Tone::Neutral;
     bool compact = false;                  // the avatar alone (the name stays the tooltip)
     ControlSize size = ControlSize::Inherit;
+    bool readOnly = false;                 // a display of the account: no pill, hover, press, focus or Tab stop (since 0.1)
 };
 
 // An avatar with a name and a description line in a pill, for the signed-in account. One Tab stop;
-// returns true on the frame it was activated (the caller opens its account popover). The visible
+// returns true on the frame it was activated (the caller opens its account popover). With readOnly
+// it only shows the account: it never looks or acts like a button and returns false. The visible
 // label part is the name in the chip, and the tooltip when compact.
 bool UserChip(const char* label, ImageHandle avatar, const UserChipOptions& options = {});
 

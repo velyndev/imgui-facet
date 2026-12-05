@@ -28,6 +28,7 @@
 #include "facet/core/theme.h"
 #include "internal/control.h"
 #include "internal/item.h"
+#include "internal/glass.h"
 #include "internal/popup_host.h"
 #include "internal/scope_stack.h"
 #include "internal/state_storage.h"
@@ -158,17 +159,16 @@ void DrawPopoverArrow(ImDrawList* drawList, const ImRect& card, const ImRect& an
         b = ImVec2(card.Max.x - hairline, center + size);
         break;
     }
-    ImVec4 fill = theme.colors.ElevatedSurface(2);
-    if (glass)
-    {
-        fill = theme.colors.glassTint;
-        if (GlassAvailable())
-            fill.w *= theme.glass.tintOpacity;
-    }
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     drawList->PushClipRect(viewport->Pos, ImVec2(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y),
                            false);
-    drawList->AddTriangleFilled(a, tip, b, ToU32(fill));
+    // On glass the arrow is the card's material: the blurred backdrop under the tint. A tint
+    // alone would show the unblurred scene through it and read darker than the card.
+    if (!glass || !internal::FillGlassTriangle(drawList, a, tip, b))
+    {
+        const ImVec4 fill = glass ? WithAlpha(theme.colors.glassTint, 1.0f) : theme.colors.ElevatedSurface(2);
+        drawList->AddTriangleFilled(a, tip, b, ToU32(fill));
+    }
     const ImU32 line = ToU32(theme.colors.separator);
     drawList->AddLine(a, tip, line, hairline);
     drawList->AddLine(tip, b, line, hairline);

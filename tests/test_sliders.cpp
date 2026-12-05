@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <cstring>
 #include <span>
 #include <vector>
 
@@ -2093,6 +2094,34 @@ TEST_CASE("A track fill from the minimum covers the round end of the line")
     CHECK(fillMax == doctest::Approx(restMax));
 }
 
+TEST_CASE("A slider keeps its value column down to a track of metrics.minSliderTrack")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    const float track = facet::Px(facet::T().metrics.minSliderTrack);
+    // A range slider's two values beside a control a little wider than the shortest track plus
+    // the values, as in the control column of a narrow menu card, then a little narrower.
+    const float values = 100.0f;
+    const float widths[2] = {track + values + 24.0f, track + values - 24.0f};
+    facet::internal::SliderFrame frames[2];
+    session.SetUi([&] {
+        const facet::internal::SliderMetrics m = facet::internal::GetSliderMetrics(facet::ControlSize::Regular);
+        for (int i = 0; i < 2; ++i)
+        {
+            // Each in a child window of its own, so the two do not share a value column.
+            ImGui::BeginChild(i == 0 ? "wide" : "narrow", ImVec2(widths[0] + 40.0f, 60.0f));
+            frames[i] = facet::internal::LayoutSliderFrame(ImGui::GetCursorScreenPos(), nullptr, widths[i], values, m,
+                                                           facet::Orientation::Horizontal, 0.0f);
+            ImGui::Dummy(frames[i].widget.GetSize());
+            ImGui::EndChild();
+        }
+    });
+    session.Frames(3);
+    CHECK(frames[0].value.GetWidth() > 0.0f);
+    CHECK(frames[0].control.GetWidth() >= track);
+    CHECK(frames[1].value.GetWidth() == 0.0f);
+}
+
 TEST_CASE("A narrow column of sliders keeps one track start and end, with or without its value column")
 {
     facet::test::Session session;
@@ -2100,7 +2129,8 @@ TEST_CASE("A narrow column of sliders keeps one track start and end, with or wit
     // Narrower than the label column plus layout.minRowControl, so each label takes its text width.
     const float narrow = facet::internal::RowFrontLabelColumn() + facet::Px(facet::T().layout.minRowControl) - 6.0f;
     const char* const labels[] = {"Level", "Frequency", "Gain"};
-    for (const float valueWidth : {6.0f, 60.0f})
+    // The long values leave the tracks shorter than metrics.minSliderTrack.
+    for (const float valueWidth : {6.0f, 100.0f})
     {
         CAPTURE(valueWidth);
         facet::internal::SliderFrame frames[3];
@@ -2411,4 +2441,76 @@ TEST_CASE("A click on a slider knob draws no focus ring; Tab does")
     session.KeyPress(ImGuiKey_Tab);
     session.Frames(3);
     CHECK(ringVertices() > 0);
+}
+TEST_CASE("A range slider writes the unit its two values share once")
+{
+    char ms[16] = "40 ms";
+    CHECK(facet::internal::CutSharedUnit(ms, "120 ms"));
+    CHECK(std::strcmp(ms, "40") == 0);
+    char percent[16] = "40%";
+    CHECK(facet::internal::CutSharedUnit(percent, "120%"));
+    CHECK(std::strcmp(percent, "40") == 0);
+    char decibels[16] = "-5.5 dB";
+    CHECK(facet::internal::CutSharedUnit(decibels, "3 dB"));
+    CHECK(std::strcmp(decibels, "-5.5") == 0);
+    // Different units, or no unit at all, stay as they are.
+    char mixed[16] = "800 ms";
+    CHECK_FALSE(facet::internal::CutSharedUnit(mixed, "1.2 s"));
+    CHECK(std::strcmp(mixed, "800 ms") == 0);
+    char bare[16] = "40";
+    CHECK_FALSE(facet::internal::CutSharedUnit(bare, "120"));
+    CHECK(std::strcmp(bare, "40") == 0);
+}
+
+namespace
+{
+
+// The high value after a click at 55 % of a range slider's width: the further right its track
+// ends, the smaller the value under that point.
+int RangeValueAtClick(bool compactValue)
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    int low = 0;
+    int high = 50;
+    facet::RangeSliderOptions options{.format = "%d ms", .width = 240.0f};
+    options.compactValue = compactValue;
+    session.SetUi([&] {
+        facet::RangeSlider("##range", &low, &high, 0, 100, options);
+        session.Track("range");
+    });
+    session.Frames(2);
+    const ImRect rect = session.ItemRect("range");
+    session.Click(ImVec2(rect.Min.x + rect.GetWidth() * 0.55f, rect.GetCenter().y));
+    CHECK(low == 0);
+    return high;
+}
+
+} // namespace
+
+TEST_CASE("The bar between a range's values is as long as a hyphen of its text")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    float hyphen = 0.0f;
+    float bar = 0.0f;
+    session.SetUi([&] {
+        hyphen = ImGui::CalcTextSize("-").x;
+        // The column with two empty slots is the bar and the gaps beside it.
+        bar = facet::internal::RangeValueColumnWidth(0.0f, 0.0f) - 2.0f * facet::PxSnapped(facet::T().spacing.xs);
+    });
+    session.Frames(1);
+    CHECK(bar > 0.0f);
+    CHECK(bar <= std::ceil(hyphen) + 1.0f);
+}
+
+TEST_CASE("compactValue sets the range values smaller, so the same slider has a longer track")
+{
+    const int regular = RangeValueAtClick(false);
+    const int compact = RangeValueAtClick(true);
+    CAPTURE(regular);
+    CAPTURE(compact);
+    CHECK(regular > 50);
+    CHECK(compact > 50);
+    CHECK(compact < regular);
 }

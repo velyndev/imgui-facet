@@ -17,6 +17,7 @@
 #include "internal/item.h"
 #include "internal/popup_host.h"
 #include "internal/popup_place.h"
+#include "internal/scroll.h"
 #include "support/session.h"
 
 namespace fi = facet::internal;
@@ -495,6 +496,91 @@ TEST_CASE("popup host: a level opens, shows its content and closes with a reason
     CHECK_FALSE(open);
     CHECK(reasons.last == PopupCloseReason::Closed);
     CHECK(G().OpenPopupStack.Size == 0);
+}
+
+TEST_CASE("popup host: a level that opens again comes back in front of the window it was opened from")
+{
+    MotionGuard guard;
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    ImGuiWindow* page = nullptr;
+    bool open = false;
+    session.SetUi([&] {
+        page = ImGui::GetCurrentWindow();
+        // Without focus, as a dropdown opens its list.
+        if (ImGui::Button("anchor"))
+            fi::OpenPopupLevel(kLevel1, BelowItem(), {.takeFocus = false});
+        session.Track("anchor");
+        ImGui::Dummy(ImVec2(0.0f, 120.0f));
+        ImGui::Button("away");
+        session.Track("away");
+        if (fi::BeginPopupLevel(kLevel1))
+        {
+            ImGui::TextUnformatted("row");
+            fi::EndPopupLevel();
+        }
+        open = fi::IsPopupLevelOpen(kLevel1);
+    });
+    auto popupInFront = [&] {
+        ImGuiWindow* popup = G().OpenPopupStack.empty() ? nullptr : G().OpenPopupStack.back().Window;
+        return popup != nullptr && page != nullptr && ImGui::IsWindowAbove(popup, page);
+    };
+    session.Frames(2);
+    session.Click(session.ItemCenter("anchor"));
+    session.Frames(2);
+    REQUIRE(open);
+    CHECK(popupInFront());
+    // A click elsewhere in the window closes the level and brings the window to the front, in
+    // front of the level's now hidden window.
+    session.Click(session.ItemCenter("away"));
+    session.Frames(2);
+    REQUIRE_FALSE(open);
+    // Opened again, the level's window is reused; it still has to show in front of the window.
+    session.Click(session.ItemCenter("anchor"));
+    session.Frames(2);
+    REQUIRE(open);
+    CHECK(popupInFront());
+}
+
+TEST_CASE("popup host: a menu opened on glass takes the glass; opened elsewhere it keeps the opaque surface")
+{
+    MotionGuard guard;
+    for (const bool onGlass : {true, false})
+    {
+        CAPTURE(onGlass);
+        facet::test::Session session;
+        REQUIRE(session.Ready());
+        bool open = false;
+        bool asked = false;
+        ImVec4 surface;
+        session.SetUi([&] {
+            // A transparent surface marks the content of a glass shell (scroll.h).
+            if (onGlass)
+                fi::PushScrollFadeSurface(ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+            if (ImGui::Button("anchor"))
+                fi::OpenPopupLevel(kLevel1, BelowItem(), {.takeFocus = false});
+            session.Track("anchor");
+            if (fi::BeginPopupLevel(kLevel1))
+            {
+                ImGui::TextUnformatted("row");
+                asked = fi::PopupLevelSurface(ImGui::GetCurrentWindow()->RootWindow, &surface);
+                fi::EndPopupLevel();
+            }
+            if (onGlass)
+                fi::PopScrollFadeSurface();
+            open = fi::IsPopupLevelOpen(kLevel1);
+        });
+        session.Frames(2);
+        session.Click(session.ItemCenter("anchor"));
+        session.Frames(2);
+        REQUIRE(open);
+        REQUIRE(asked);
+        // A glass level reports bgElevated: its tint over the blur has no single color.
+        const ImVec4 expected = onGlass ? facet::T().colors.bgElevated : facet::T().colors.ElevatedSurface(2);
+        CHECK(surface.x == doctest::Approx(expected.x));
+        CHECK(surface.y == doctest::Approx(expected.y));
+        CHECK(surface.z == doctest::Approx(expected.z));
+    }
 }
 
 TEST_CASE("popup host: a level without focus closes on a click on another item, which the click does not press")

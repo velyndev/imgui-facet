@@ -29,9 +29,11 @@
 #include "facet/core/theme.h"
 #include "internal/device.h"
 #include "internal/focus.h"
+#include "internal/glass.h"
 #include "internal/keys.h"
 #include "internal/popup_place.h"
 #include "internal/popup_replay.h"
+#include "internal/scroll.h"
 #include "internal/subsystem.h"
 
 namespace facet::internal
@@ -824,6 +826,7 @@ void ApplyMotion(ImDrawList* drawList, const Level& level, const Motion& m, int 
     PopupTransformVertices(drawList, level.scrimVertexEnd, drawList->VtxBuffer.Size, m.alpha, m.scale, m.pivot, m.translate);
     PopupTransformClipRects(drawList, std::max(commandBegin, scrimCommandEnd), drawList->CmdBuffer.Size, m.scale, m.pivot,
                             m.translate, clip);
+    RemapGlassUVs(drawList, vertexBegin, drawList->VtxBuffer.Size);
 }
 
 void ApplyMotionToChildren(ImGuiWindow* root, const Motion& m)
@@ -843,6 +846,7 @@ void ApplyMotionToChildren(ImGuiWindow* root, const Motion& m)
             continue;
         PopupTransformVertices(child->DrawList, 0, child->DrawList->VtxBuffer.Size, m.alpha, m.scale, m.pivot, m.translate);
         PopupTransformClipRects(child->DrawList, 0, child->DrawList->CmdBuffer.Size, m.scale, m.pivot, m.translate, clip);
+        RemapGlassUVs(child->DrawList, 0, child->DrawList->VtxBuffer.Size);
         for (ImGuiWindow* grandChild : child->DC.ChildWindows)
         {
             if (depth < IM_COUNTOF(stack))
@@ -886,6 +890,7 @@ void DrawClosingLevel(Level& level, int slot)
                                m.translate);
         PopupTransformClipRects(drawList, commands.scrimEnd, drawList->CmdBuffer.Size, m.scale, m.pivot, m.translate,
                                 ViewportClip());
+        RemapGlassUVs(drawList, vertexBegin, drawList->VtxBuffer.Size);
     }
     ImGui::End();
 }
@@ -1496,6 +1501,14 @@ void ClosePopupLevelChain(ImGuiID id)
     CloseStackFrom(root != nullptr ? *root : *level, PopupCloseReason::Closed, true, true);
 }
 
+bool IsPopupLevelGlass(ImGuiID id)
+{
+    if (!InFrame())
+        return false;
+    const Level* level = FindLevel(id);
+    return level != nullptr && level->options.glass;
+}
+
 bool IsPopupLevelOpen(ImGuiID id)
 {
     if (!InFrame())
@@ -1516,6 +1529,25 @@ bool IsPopupLevelClosing(ImGuiID id)
     return level != nullptr && level->phase == Phase::Closing;
 }
 
+// True while the code that opens a level runs on glass: in the content of a glass shell, or in a
+// glass level (a popover) shown this frame. A menu opened there takes the glass as well, so it does
+// not show as an opaque hole in the glass it floats over.
+bool OpenedOnGlass(const HostState& s)
+{
+    const ImGuiWindow* window = GImGui->CurrentWindow;
+    if (window == nullptr)
+        return false;
+    if (OnTranslucentSurface())
+        return true;
+    const ImGuiWindow* root = window->RootWindow != nullptr ? window->RootWindow : window;
+    for (const Level& level : s.levels)
+    {
+        if (level.id != 0 && level.window == root && level.options.glass && level.submittedFrame == s.frame)
+            return true;
+    }
+    return false;
+}
+
 bool BeginPopupLevel(ImGuiID id)
 {
     if (!InFrame())
@@ -1534,6 +1566,8 @@ bool BeginPopupLevel(ImGuiID id)
     }
     const PopupKind kind = level->options.kind;
     const bool plain = forced || IsPlainKind(kind);
+    if (!level->options.glass && OpenedOnGlass(s))
+        level->options.glass = true;
 
     // A plain level (a tooltip or a forced level) draws in the window of its record's slot, not
     // in a window per id: Dear ImGui never destroys windows, so a window per hovered item would
@@ -1622,8 +1656,12 @@ bool BeginPopupLevel(ImGuiID id)
     if (!shown)
         return false;
 
+    // A level's window is reused from one opening to the next, and Dear ImGui brings a window to
+    // the front only when it takes focus. A level opened without focus (a dropdown keeps the
+    // keyboard in its field) would show behind the window that holds its anchor, which the click
+    // on the anchor brought to the front, so every level goes to the front as it appears.
     ImGuiWindow* window = ImGui::GetCurrentWindow();
-    if (plain && window->Appearing && (kind != PopupKind::Tooltip || level->options.interactive))
+    if (window->Appearing && (kind != PopupKind::Tooltip || level->options.interactive))
         ImGui::BringWindowToDisplayFront(window);
     if (kind == PopupKind::Panel && !forced && !window->Appearing)
     {
