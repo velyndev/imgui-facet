@@ -688,6 +688,49 @@ TEST_CASE("A ColorWell alone in a settings row keeps to its swatch; a width set 
     CHECK(wideOpen);
 }
 
+TEST_CASE("A ColorWell without hex text is a mark lower than the control line; with hex text it is a field")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    ImVec4 color(0.2f, 0.4f, 0.8f, 1.0f);
+    ImGuiID bare = 0;
+    ImGuiID withHex = 0;
+    bool bareOpen = false;
+    bool hexOpen = false;
+    session.SetUi([&] {
+        bare = ImGui::GetID("##bare");
+        (void)facet::ColorWell("##bare", &color);
+        session.Track("bare");
+        bareOpen = facet::internal::IsPopupLevelOpen(PartId(bare, "##popover"));
+        withHex = ImGui::GetID("##hex");
+        (void)facet::ColorWell("##hex", &color, {.showHex = true});
+        session.Track("hex");
+        hexOpen = facet::internal::IsPopupLevelOpen(PartId(withHex, "##popover"));
+    });
+    session.Frames(2);
+    // Both take the line of a control, so rows of either line up.
+    const float line = facet::ControlHeight(facet::ControlSize::Regular);
+    const ImRect bareRect = session.ItemRect("bare");
+    const ImRect hexRect = session.ItemRect("hex");
+    CHECK(bareRect.GetHeight() == doctest::Approx(line));
+    CHECK(hexRect.GetHeight() == doctest::Approx(line));
+    // The bare well's frame is lower than the line and centered on it: the line's first pixel row
+    // lies above the frame, its middle on it.
+    session.Click(ImVec2(bareRect.Min.x + 8.0f, bareRect.Min.y + 1.0f));
+    session.Frames(2);
+    CHECK_FALSE(bareOpen);
+    session.Click(ImVec2(bareRect.Min.x + 8.0f, bareRect.GetCenter().y));
+    session.Frames(2);
+    CHECK(bareOpen);
+    session.KeyPress(ImGuiKey_Escape);
+    session.Frames(2);
+    REQUIRE_FALSE(bareOpen);
+    // With hex text the frame is the whole line.
+    session.Click(ImVec2(hexRect.Min.x + 8.0f, hexRect.Min.y + 1.0f));
+    session.Frames(2);
+    CHECK(hexOpen);
+}
+
 TEST_CASE("ColorWell copies and pastes hex text on Ctrl+C and Ctrl+V")
 {
     facet::test::Session session;

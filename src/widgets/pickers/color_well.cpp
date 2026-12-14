@@ -36,6 +36,10 @@ namespace
 // The swatch is this many control heights wide: wide enough to read the color at a glance,
 // narrow enough for a table cell.
 constexpr float kWellSwatchInControls = 1.5f;
+// A well without hex text is a mark like a switch, not a field: it takes this share of the control
+// height, so it sits beside a line of text without towering over it. On whole pairs of pixels, so it
+// centers on the line.
+constexpr float kWellMarkShare = 0.8f;
 // The longest hex text, measured for the default width.
 constexpr const char* kWellHexSample = "#DDDDDDDD";
 constexpr const char* kWellHexSampleOpaque = "#DDDDDD";
@@ -67,7 +71,8 @@ bool ColorWell(const char* label, ImVec4* color, const ColorWellOptions& options
 
     // Measure: the label in front, then the frame with the swatch and the hex text.
     const float inset = std::round(Px(t.spacing.xs));
-    const float swatchWidth = std::round(m.height * kWellSwatchInControls);
+    const float wellHeight = options.showHex ? m.height : std::round(m.height * kWellMarkShare * 0.5f) * 2.0f;
+    const float swatchWidth = std::round(wellHeight * kWellSwatchInControls);
     const float hexWidth = options.showHex
                                ? std::ceil(ImGui::CalcTextSize(options.alpha ? kWellHexSample : kWellHexSampleOpaque).x)
                                : 0.0f;
@@ -84,7 +89,9 @@ bool ColorWell(const char* label, ImVec4* color, const ColorWellOptions& options
     const bool ownWidth = options.width != 0.0f || next.hasWidth;
     const float frameLeft = origin.x + std::round(front.width);
     const float frameRight = ownWidth ? origin.x + width : std::min(origin.x + width, frameLeft + content);
-    const ImRect frame(frameLeft, origin.y, frameRight, origin.y + m.height);
+    // The frame is centered on the line of a control, which the well still takes as its height.
+    const float frameTop = origin.y + std::round((m.height - wellHeight) * 0.5f);
+    const ImRect frame(frameLeft, frameTop, frameRight, frameTop + wellHeight);
 
     ImGui::BeginGroup();
     ImGui::ItemSize(ImVec2(width, m.height));
@@ -256,7 +263,7 @@ bool ColorWell(const char* label, ImVec4* color, const ColorWellOptions& options
             if (room > 0.0f)
             {
                 const internal::FittedText fitted = internal::FitText(shown, nullptr, room);
-                drawList->AddText(ImVec2(x, CenteredTextY(frame.Min.y, m.height)),
+                drawList->AddText(ImVec2(x, CenteredTextY(origin.y, m.height)),
                                   ToU32(mixed ? internal::ControlSecondaryColor(item.disabled)
                                               : internal::ControlLabelColor(item.disabled)),
                                   fitted.text);
@@ -274,7 +281,7 @@ bool ColorWell(const char* label, ImVec4* color, const ColorWellOptions& options
     const internal::ControlMessage message = internal::PickControlMessage(options.error, options.helpText);
     // The message has the room of the whole well, also where the frame is narrower than that.
     if (message.IsSet())
-        internal::DrawControlMessage(message, ImVec2(frame.Min.x, frame.Max.y), origin.x + width - frame.Min.x,
+        internal::DrawControlMessage(message, ImVec2(frame.Min.x, origin.y + m.height), origin.x + width - frame.Min.x,
                                      item.disabled, id, frame);
     ImGui::EndGroup();
     internal::FinishWidgetGroup(id);

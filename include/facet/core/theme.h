@@ -204,8 +204,8 @@ struct Metrics
     float controlHeight = 28.0f;
     float controlHeightLarge = 36.0f;
 
-    float toggleWidth = 38.0f;
-    float toggleHeight = 22.0f;
+    float toggleWidth = 32.0f;
+    float toggleHeight = 18.0f;
     float toggleKnobInset = 2.0f;  // gap between the track edge and the knob
 
     float checkboxSize = 16.0f;

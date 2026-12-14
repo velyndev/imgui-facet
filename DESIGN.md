@@ -103,7 +103,7 @@ cursor, disabled ones the not-allowed cursor.
 | Radii | element 6, control 8, card 12, popover 14, window 16; a capsule (half the shorter side) for toggle tracks, chips, badges, status pills, scroll thumbs and thin tracks | Radius signals the layer; not everything is a capsule |
 | Corners | Continuous path from radius 10 up, circular arcs below and for every capsule | Large surfaces get a smooth corner join; small ones cannot show the difference; a capsule needs true half circles |
 | Control heights | small 22, regular 28, large 36 | Pointer-density sizes for desktop tools and menus |
-| Toggle, checkbox, slider | toggle 38 x 22 with a 2 inset, checkbox 16, slider track 4 and knob 18 | Sized against the 28 control height so rows line up |
+| Toggle, checkbox, slider | toggle 32 x 18 with a 2 inset, checkbox 16, slider track 4 and knob 18 | Marks are sized against the 13 body text, not the 28 control height: a switch about as tall as a line of text belongs to its row, a taller one stands beside it like a block. They are centered on the control line, so rows still line up |
 | Slider value room | a track keeps its value text down to 64 long | The value is information; 64 still gives the knob more than three of its widths to travel, so a range slider in a narrow menu column keeps both numbers |
 | Focus ring | 2 wide, one hairline outside the control (inside rows, cells and tiles), in the focusRing color, no halo | Visible on every surface without hiding the control or competing with the content |
 | Hairline | 1, at least one physical pixel; the width of every outline and divider | One stroke weight; outlines and separators stay crisp at every scale |
@@ -847,7 +847,10 @@ Color pickers:
   learns what a swatch stands for as a pointer user does.
 - **Color well size.** The well's frame is as wide as its swatch (and its hex text), in a settings
   row as beside other controls: a swatch stretched into a row-wide field looks like a text field
-  with nothing in it. A caller that wants the wide field sets a width.
+  with nothing in it. A caller that wants the wide field sets a width. Without hex text the well
+  is a mark like a switch, four fifths of the control height (22 at Regular) and centered on the
+  line, for the same reason the switch is small: it sits beside 13 text. With hex text it holds
+  text and is a field of the full height.
 - **Mixed color well** shows diagonal labelTertiary stripes over fill[2]: a value that is not one
   color.
 - **Wheel mode** puts hue 0 at the top and keeps the triangle fixed (hue right, white lower left,

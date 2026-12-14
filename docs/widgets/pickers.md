@@ -48,7 +48,9 @@ color text that ColorInputs reads. The well is a drag and drop source and target
 `IMGUI_PAYLOAD_TYPE_COLOR_3F` and `_4F` payloads. Three control sizes; the default width fits the
 label, the swatch and the hex text. The frame keeps that size in a settings row too, although the
 row gives the well the width of its control slot: only `width` or `ImGui::SetNextItemWidth` make a
-wider frame. `readOnly` shows the color, copies it and opens nothing;
+wider frame. Without hex text the well is a mark like a switch: its frame is four fifths of the
+control height (22 units at the Regular size), centered on the line, so it stands beside a label
+without towering over it. With hex text it is a field of the full control height. `readOnly` shows the color, copies it and opens nothing;
 `mixed` shows a striped swatch (and Strings::mixed as the hex text) until the first edit; `error`
 and `helpText` go under the frame. Status: ready.
 

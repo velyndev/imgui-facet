@@ -23,8 +23,8 @@ control that fits its content keeps its label tight. `"##name"` hides it, as in 
 bool Toggle(const char* label, bool* value, const ToggleOptions& options = {});
 ```
 
-An on/off switch with the visible label in front and the switch (the toggle tokens, 38 by 22 units)
-after it; returns true on the frame it wrote `*value`.
+An on/off switch with the visible label in front and the switch (the toggle tokens, 32 by 18 units,
+about as tall as a line of body text) after it; returns true on the frame it wrote `*value`.
 
 - **Input.** A click on the label or the switch, or Space or Enter while it has keyboard focus,
   flips the value. A press on the switch that moves further than the drag threshold drags the knob,

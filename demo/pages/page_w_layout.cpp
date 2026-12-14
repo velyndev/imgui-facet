@@ -102,6 +102,9 @@ struct LayoutState
     ImVec4 outlineColor = ImVec4(1.0f, 0.75f, 0.2f, 1.0f);
     bool outlineOptions = false;
     int outlineWidth = 2;
+    facet::Keybind endBind;
+    ImVec4 endColor = ImVec4(0.3f, 0.8f, 0.55f, 1.0f);
+    bool endOn = true;
     bool qualityOn = true;
     int quality = 1;
     bool qualityOptions = false;
@@ -308,6 +311,17 @@ void SettingsRows(facet::demo::PageCtx& ctx, LayoutState& s)
         facet::EndPopover();
     }
     facet::EndStack();
+    facet::EndSettingsRow();
+
+    // The same controls at the end of the row: controlAlign makes the control column the stack.
+    facet::BeginSettingsRow("At the end of the row", {.description = "A key, a color, options and the switch.",
+                                                      .controlAlign = facet::Align::End});
+    facet::KeybindCapture("##key", &s.endBind, {.compact = true});
+    facet::ColorWell("##color", &s.endColor);
+    if (facet::IconButton("Options", facet::Icon("settings")))
+        ++s.morePresses;
+    facet::Toggle("##on", &s.endOn);
+    ctx.Probe("layout.multi.end");
     facet::EndSettingsRow();
     Note("Glow %s at %d %%, the action %s.", s.glow ? "on" : "off", s.glowStrength, s.bindOn ? "on" : "off");
 
