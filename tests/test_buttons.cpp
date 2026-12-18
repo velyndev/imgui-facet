@@ -875,3 +875,90 @@ TEST_CASE("A primary button with a light accent keeps a visible edge")
     session.Frames(2);
     CHECK(edge > 0);
 }
+
+// ---- MeasureButton ------------------------------------------------------------------------------
+
+TEST_CASE("MeasureButton gives the size a button takes, before the button is submitted")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    // Outside a frame there is no font to measure with.
+    CHECK(facet::MeasureButton("Save").x == 0.0f);
+    CHECK(facet::MeasureButton("Save").y == 0.0f);
+
+    struct Sample
+    {
+        const char* label;
+        facet::ButtonOptions options;
+    };
+    const Sample samples[] = {
+        {"Save", {}},
+        {"A label that is a good deal longer", {.variant = facet::ButtonVariant::Primary}},
+        {"Upload", {.icon = facet::Icon("upload")}},
+        {"Small", {.size = facet::ControlSize::Small}},
+        {"Large", {.icon = facet::Icon("plus"), .size = facet::ControlSize::Large}},
+        {"Set width", {.width = 180.0f}},
+        {"Loading", {.icon = facet::Icon("upload"), .loading = true}},
+        {"Shown##hidden part", {}},
+        {"##icon only", {.icon = facet::Icon("settings")}},
+        {nullptr, {.icon = facet::Icon("plus")}},
+    };
+    constexpr int kCount = static_cast<int>(sizeof(samples) / sizeof(samples[0]));
+    ImVec2 measured[kCount];
+    ImVec2 drawn[kCount];
+    ImVec2 inherited;
+    ImVec2 inheritedDrawn;
+    session.SetUi([&] {
+        for (int i = 0; i < kCount; ++i)
+        {
+            ImGui::PushID(i);
+            measured[i] = facet::MeasureButton(samples[i].label, samples[i].options);
+            facet::Button(samples[i].label, samples[i].options);
+            drawn[i] = ImGui::GetItemRectSize();
+            ImGui::PopID();
+        }
+        // The inherited control size counts as it does for the button itself.
+        facet::PushControlSize(facet::ControlSize::Large);
+        inherited = facet::MeasureButton("Inherited");
+        facet::Button("Inherited");
+        inheritedDrawn = ImGui::GetItemRectSize();
+        facet::PopControlSize();
+    });
+    session.Frame();
+    for (int i = 0; i < kCount; ++i)
+    {
+        CAPTURE(i);
+        CHECK(measured[i].x == drawn[i].x);
+        CHECK(measured[i].y == drawn[i].y);
+    }
+    CHECK(measured[5].x == facet::Px(180.0f));
+    CHECK(inherited.x == inheritedDrawn.x);
+    CHECK(inherited.y == facet::ControlHeight(facet::ControlSize::Large));
+}
+
+TEST_CASE("A button centered with MeasureButton stands in its place in the frame its label changes")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    const char* label = "Apply";
+    float middle = 0.0f;
+    session.SetUi([&] {
+        // A row centered by hand: the size is known before the button is drawn.
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float available = ImGui::GetContentRegionAvail().x;
+        const float width = facet::MeasureButton(label).x;
+        middle = at.x + available * 0.5f;
+        ImGui::SetCursorScreenPos(ImVec2(at.x + std::round((available - width) * 0.5f), at.y));
+        facet::Button(label);
+        session.Track("button");
+    });
+    session.Frames(3);
+    CHECK(std::fabs(session.ItemRect("button").GetCenter().x - middle) <= 1.0f);
+    // Another label: the first frame with it is the settled one.
+    label = "Apply all of the changes";
+    CHECK(session.FirstUnsettledFrame() == -1);
+    CHECK(std::fabs(session.ItemRect("button").GetCenter().x - middle) <= 1.0f);
+    label = "OK";
+    CHECK(session.FirstUnsettledFrame() == -1);
+    CHECK(std::fabs(session.ItemRect("button").GetCenter().x - middle) <= 1.0f);
+}

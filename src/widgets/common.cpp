@@ -1,4 +1,4 @@
-// Behaviour behind widgets/common.h: the control size stack, the built-in strings, the edit
+// Behaviour behind widgets/common.h: the control size stack, the label column stack, the built-in strings, the edit
 // session queries (fed by the item behaviour and the value drag core) and the visible row ranges
 // (handed out by the list core, src/internal/list_core.h).
 
@@ -35,6 +35,19 @@ ControlSizeStack& SizeStack()
     return stack;
 }
 
+struct LabelColumnStack
+{
+    LabelColumn rules[kControlSizeStackDepth] = {};
+    int depth = 0;
+    int overflow = 0;  // pushes beyond the capacity, ignored but balanced by their pops
+};
+
+LabelColumnStack& ColumnStack()
+{
+    static LabelColumnStack stack;
+    return stack;
+}
+
 // Reports sizes, rows and row groups still open at the end of the frame and clears them.
 void CommonEndFrame()
 {
@@ -45,6 +58,12 @@ void CommonEndFrame()
         internal::ReportUsageError("PushControlSize without PopControlSize: %d size(s) still pushed at EndFrame", open);
     stack.depth = 0;
     stack.overflow = 0;
+    LabelColumnStack& columns = ColumnStack();
+    const int rules = columns.depth + columns.overflow;
+    if (rules > 0)
+        internal::ReportUsageError("PushLabelColumn without PopLabelColumn: %d rule(s) still pushed at EndFrame", rules);
+    columns.depth = 0;
+    columns.overflow = 0;
 }
 
 void CommonShutdown()
@@ -52,6 +71,7 @@ void CommonShutdown()
     ControlSizeStack& stack = SizeStack();
     stack.depth = 0;
     stack.overflow = 0;
+    ColumnStack() = LabelColumnStack{};
     internal::ClearFieldErrors();
     internal::ClearRowTrailingColumns();
 }
@@ -157,6 +177,48 @@ void PopControlSize()
     }
     --stack.depth;
 }
+
+void PushLabelColumn(LabelColumn column)
+{
+    LabelColumnStack& stack = ColumnStack();
+    if (stack.depth >= kControlSizeStackDepth)
+    {
+        if (stack.overflow == 0)
+            internal::ReportUsageError("PushLabelColumn nested deeper than %d; the extra rules are ignored",
+                                       kControlSizeStackDepth);
+        ++stack.overflow;
+        return;
+    }
+    stack.rules[stack.depth] = column;
+    ++stack.depth;
+}
+
+void PopLabelColumn()
+{
+    LabelColumnStack& stack = ColumnStack();
+    if (stack.overflow > 0)
+    {
+        --stack.overflow;
+        return;
+    }
+    if (stack.depth == 0)
+    {
+        internal::ReportUsageError("PopLabelColumn without PushLabelColumn");
+        return;
+    }
+    --stack.depth;
+}
+
+namespace internal
+{
+
+LabelColumn CurrentLabelColumn()
+{
+    const LabelColumnStack& stack = ColumnStack();
+    return stack.depth > 0 ? stack.rules[stack.depth - 1] : LabelColumn::Auto;
+}
+
+} // namespace internal
 
 ControlSize ResolveControlSize(ControlSize size)
 {

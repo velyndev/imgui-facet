@@ -1,6 +1,7 @@
 // KeyCap (facet/widgets/display.h): a chord drawn as key caps (one per modifier, one for the key)
 // on the text baseline of the line it sits in; ImGuiKey_None draws Strings::unbound. With `live`
 // the caps show the held look while the chord is down. Not interactive: one item, not a Tab stop.
+// MeasureKeyCap gives the size of that item without submitting it.
 
 #include "facet/widgets/display.h"
 
@@ -29,6 +30,15 @@ void KeyCap(ImGuiKeyChord chord, const KeyCapOptions& options)
     const bool disabled = (GImGui->LastItemData.ItemFlags & ImGuiItemFlags_Disabled) != 0;
     const bool pressed = options.live && chord != ImGuiKey_None && !disabled && IsChordDown(chord);
     internal::DrawDisplayCaps(window->DrawList, box.rect.Min, box.baseline, chord, m, pressed, disabled);
+}
+
+ImVec2 MeasureKeyCap(ImGuiKeyChord chord, const KeyCapOptions& options)
+{
+    const ImGuiContext* context = ImGui::GetCurrentContext();
+    if (context == nullptr || !context->WithinFrameScope)
+        return ImVec2(0.0f, 0.0f);
+    const internal::DisplayMarkMetrics m = internal::DisplayMarkLook(options.size);
+    return ImVec2(internal::DisplayCapsWidth(chord, m), m.height);
 }
 
 } // namespace facet

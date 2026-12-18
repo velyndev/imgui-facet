@@ -321,6 +321,10 @@ struct KeyCapOptions
 // KeyNameText. ImGuiKey_None draws Strings::unbound in labelSecondary. Not interactive; keeps
 // no state.
 void KeyCap(ImGuiKeyChord chord, const KeyCapOptions& options = {});
+// The size KeyCap(chord, options) has in this frame, in pixels at the current scale, without
+// submitting it: the caps of the chord side by side, or Strings::unbound for ImGuiKey_None. {0, 0}
+// outside a frame. (since 0.1)
+ImVec2 MeasureKeyCap(ImGuiKeyChord chord, const KeyCapOptions& options = {});
 
 struct ShortcutHintOptions
 {

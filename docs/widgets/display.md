@@ -222,6 +222,7 @@ reduced motion). It sits on the text baseline like a badge. Not interactive. Sta
 
 ```cpp
 void KeyCap(ImGuiKeyChord chord, const KeyCapOptions& options = {});
+ImVec2 MeasureKeyCap(ImGuiKeyChord chord, const KeyCapOptions& options = {});
 ```
 
 A chord as key caps: one cap per modifier (Ctrl, Shift, Alt, Win, in that order) and one for the key,
@@ -230,7 +231,9 @@ fill with the quiet `controlBorder` hairline (3:1 in the increased contrast vari
 name in `label`. `ImGuiKey_None` draws
 `Strings::unbound` in `labelSecondary`. With `live` the caps show the held look (a stronger fill and
 a `focusRing` outline) while the chord is down. Small, Regular and Large sizes; the caps sit on the
-text baseline like a badge. Not interactive. Status: ready.
+text baseline like a badge. Not interactive. `MeasureKeyCap(chord, options)` returns the size the
+caps take in this frame, in pixels at the current scale, without submitting them, for a layout
+that reserves or aligns their room before it draws them. Status: ready.
 
 ### ShortcutHint
 

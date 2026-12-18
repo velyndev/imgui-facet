@@ -63,3 +63,19 @@ ellipsis and the full label as a tooltip, a description line under the label, a 
 line under the control, and a marker and reset button for modified values. The demo page
 "Rows and width classes" shows it at every width. The public `SettingsRow` widget
 (`widgets/layout.h`) is built on the same block.
+
+A control that draws its own label in front (a slider, a text field, a dropdown) takes the same
+label column, so its control starts where the controls of settings rows start. Narrower than the
+column plus `layout.minRowControl` it fits the label to its text instead, so the control keeps its
+room. Where narrow fields have to line up all the same, keep the column in every width:
+
+```cpp
+facet::PushLabelColumn(facet::LabelColumn::Always);
+facet::TextField("Name", &name, {.width = 200.0f});      // narrower than 112 + 128 units
+facet::Dropdown("Region", &region, regions, {.width = 200.0f});
+facet::PopLabelColumn();
+```
+
+Both controls start 112 units in, and each takes the 88 units that are left. The control never
+gets less than one control height; a widget narrower than that cuts its label. Compact controls
+that fit their content and settings rows are not affected.

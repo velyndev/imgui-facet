@@ -20,6 +20,7 @@
 
 #include "facet/core/color.h"
 #include "facet/core/draw.h"
+#include "facet/core/scale.h"
 #include "facet/core/text.h"
 #include "internal/control.h"
 #include "internal/focus.h"
@@ -102,6 +103,21 @@ bool DrawButtonContent(ImDrawList* drawList, const ImRect& rect, const ButtonCon
 }
 
 } // namespace
+
+ImVec2 MeasureButton(const char* label, const ButtonOptions& options)
+{
+    const ImGuiContext* context = ImGui::GetCurrentContext();
+    if (context == nullptr || !context->WithinFrameScope)
+        return ImVec2(0.0f, 0.0f);
+    if (label == nullptr)
+        label = "";
+    const internal::ControlMetrics m = internal::GetControlMetrics(options.size);
+    internal::ControlTextScope text(m);
+    const ButtonContent content = MeasureButtonContent(label, options, m, text);
+    // As rule 6 resolves it for a set width and for the default (internal::ResolveItemWidth).
+    const float width = options.width > 0.0f ? Px(options.width) : DefaultButtonWidth(content, m);
+    return ImVec2(std::max(1.0f, ImTrunc(width)), m.height);
+}
 
 bool Button(const char* label, const ButtonOptions& options)
 {

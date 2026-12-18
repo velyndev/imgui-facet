@@ -192,6 +192,24 @@ float ControlHeight(ControlSize size);
 // use Body. Inherit is resolved first.
 TextStyle ControlTextStyle(ControlSize size);
 
+// When a control with a visible label in front of it gives that label the label column
+// (layout.labelColumn), so its control starts at the x the controls around it start at.
+enum class LabelColumn
+{
+    Auto,    // from layout.labelColumn + layout.minRowControl on; a narrower control fits the label to its text, at most half its width
+    Always,  // in every width; the control takes the rest, at least one control height
+};
+
+// The label column rule of the controls with a label in front, until the matching
+// PopLabelColumn: with LabelColumn::Always a narrow field (in a side panel, a popover, a column
+// of a grid) keeps its label in the column and lines up with the fields around it, where Auto
+// would put the label at its text width. Controls that fit their content and settings rows are
+// not affected. Pushes nest up to kControlSizeStackDepth deep; deeper pushes are reported and
+// ignored (their pops still balance). A pop without a push is reported and ignored, and
+// facet::EndFrame reports rules still pushed and clears them. (since 0.1)
+void PushLabelColumn(LabelColumn column);
+void PopLabelColumn();
+
 // How a filter query matches, kept by the caller next to its query (FilterField, and the
 // filtered composite views). Plain data.
 struct FilterSettings

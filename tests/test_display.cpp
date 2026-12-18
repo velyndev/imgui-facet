@@ -1125,6 +1125,38 @@ TEST_CASE("A key cap draws one cap per modifier and the key, and Strings::unboun
     CHECK(session.ItemRect("large").GetHeight() > session.ItemRect("key").GetHeight());
 }
 
+TEST_CASE("MeasureKeyCap gives the size a key cap takes, before the cap is submitted")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    CHECK(facet::MeasureKeyCap(ImGuiKey_S).x == 0.0f);  // outside a frame
+    const ImGuiKeyChord chords[] = {ImGuiKey_None, ImGuiKey_S, ImGuiKey_F5, ImGuiMod_Ctrl | ImGuiKey_S,
+                                    ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_P, ImGuiKey_LeftShift | ImGuiMod_Ctrl};
+    const facet::ControlSize sizes[] = {facet::ControlSize::Small, facet::ControlSize::Regular, facet::ControlSize::Large};
+    constexpr int kChords = static_cast<int>(sizeof(chords) / sizeof(chords[0]));
+    ImVec2 measured[kChords][3];
+    ImVec2 drawn[kChords][3];
+    session.SetUi([&] {
+        for (int c = 0; c < kChords; ++c)
+            for (int s = 0; s < 3; ++s)
+            {
+                measured[c][s] = facet::MeasureKeyCap(chords[c], {.size = sizes[s]});
+                facet::KeyCap(chords[c], {.size = sizes[s]});
+                drawn[c][s] = ImGui::GetItemRectSize();
+            }
+    });
+    session.Frame();
+    for (int c = 0; c < kChords; ++c)
+        for (int s = 0; s < 3; ++s)
+        {
+            CAPTURE(c);
+            CAPTURE(s);
+            CHECK(measured[c][s].x == drawn[c][s].x);
+            CHECK(measured[c][s].y == drawn[c][s].y);
+            CHECK(measured[c][s].x > 0.0f);
+        }
+}
+
 TEST_CASE("A live key cap shows the held look while its chord is down")
 {
     facet::test::Session session;

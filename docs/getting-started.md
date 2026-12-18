@@ -157,7 +157,7 @@ ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
 const HRESULT presented = window.swapChain->Present(1, 0);
 ```
 
-`facet::EndFrame` also draws the toast stack and reports a `PushAccent`, `PushControlSize` or
+`facet::EndFrame` also draws the toast stack and reports a `PushAccent`, `PushControlSize`, `PushLabelColumn` or
 Facet Begin left open through Dear ImGui's recoverable error path.
 
 ## 4. A themed widget

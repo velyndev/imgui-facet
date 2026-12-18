@@ -13,6 +13,7 @@ button. Disable a button with `ImGui::BeginDisabled`.
 
 ```cpp
 bool Button(const char* label, const ButtonOptions& options = {});
+ImVec2 MeasureButton(const char* label, const ButtonOptions& options = {});
 ```
 
 A push button with a variant, an optional leading icon and a loading state; returns true on the
@@ -43,6 +44,19 @@ frame it is activated (a click released inside, or Space or Enter while it has k
 - **Item queries.** After the call the button is Dear ImGui's last item: `ImGui::IsItemHovered`,
   `IsItemActive`, `SetItemTooltip` and `ImGui::SameLine` work as after a stock button, and stock
   text after `SameLine` sits on the label's line.
+- **Measuring.** `MeasureButton(label, options)` returns the size the button has in this frame, in
+  pixels at the current scale, without submitting it: its content with `width` 0, the set width
+  above 0, and its content again for a width that fills. A layout that places a button by its
+  size (a row centered by hand, a column as wide as its widest button) asks before it draws, so
+  it is right in the frame a label changes and needs no width kept from the last frame:
+
+  ```cpp
+  const float width = facet::MeasureButton(label).x;
+  ImGui::SetCursorPosX(std::round((ImGui::GetWindowWidth() - width) * 0.5f));
+  facet::Button(label);
+  ```
+
+  A horizontal `BeginStack` with a `StackSpacer` on each side centers a row without measuring.
 
 The demo page Buttons shows every variant, size and state; `facet_demo --capture` renders it
 hovered, pressed, focused and loading. Status: ready.

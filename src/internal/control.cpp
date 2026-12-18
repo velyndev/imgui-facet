@@ -241,18 +241,27 @@ FrontLabel MeasureFrontLabel(const char* label, ControlSize size, float totalWid
     ControlTextScope text(ControlTextStyle(size));
     const float share = std::max(0.0f, std::floor(totalWidth * kFrontLabelMaxShare));
     const float column = RowFrontLabelColumn();
-    if (fit == FrontLabelFit::Column && totalWidth >= column + std::round(Px(T().layout.minRowControl)))
+    const bool wide = totalWidth >= column + std::round(Px(T().layout.minRowControl));
+    if (fit == FrontLabelFit::Column && (wide || CurrentLabelColumn() == LabelColumn::Always))
     {
         // The whole column, so the control starts at one x in every row; the text is cut to it.
         // Narrower, where a settings row would stack, the label takes its text width as below so
-        // the control keeps its room.
-        front.shown = FitText(label, end, std::max(0.0f, column - gap));
-        front.width = column;
+        // the control keeps its room. Under LabelColumn::Always it keeps the column there too, as
+        // far as the control keeps one control height.
+        const float room = wide ? column : std::min(column, std::max(0.0f, totalWidth - ControlHeight(size)));
+        front.shown = FitText(label, end, std::max(0.0f, room - gap));
+        front.width = room;
         return front;
     }
     front.shown = FitText(label, end, std::max(0.0f, share - gap));
     front.width = std::round(front.shown.width + gap);
     return front;
+}
+
+bool FrontLabelTakesColumn(float totalWidth)
+{
+    return CurrentLabelColumn() == LabelColumn::Always ||
+           totalWidth >= RowFrontLabelColumn() + std::round(Px(T().layout.minRowControl));
 }
 
 FrontLabelFit CompactFrontLabelFit(float optionsWidth, const NextItemData& next)

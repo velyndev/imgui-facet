@@ -226,7 +226,8 @@ enum class FrontLabelFit
     // The label column of a labelled row (RowFrontLabelColumn in row_layout.h): every control with
     // a label in front starts at one x, the x of a settings row's control, whatever the label says.
     // Field widgets and every control whose width is set take it. A widget narrower than the
-    // column plus layout.minRowControl (where a settings row stacks) fits its text as Text does.
+    // column plus layout.minRowControl (where a settings row stacks) fits its text as Text does,
+    // unless the caller pushed LabelColumn::Always (FrontLabelTakesColumn).
     Column,
     // The text width plus spacing.sm: a compact control that fits its content (a segmented
     // control, a color well) sits inline among other controls, where a column would only add a gap.
@@ -238,6 +239,12 @@ enum class FrontLabelFit
 // longer than its room is cut (show it with CutTextTooltip).
 FrontLabel MeasureFrontLabel(const char* label, ControlSize size, float totalWidth,
                              FrontLabelFit fit = FrontLabelFit::Column);
+// The innermost facet::PushLabelColumn, Auto without one.
+LabelColumn CurrentLabelColumn();
+// Whether a label in front with the Column fit takes the whole label column in a widget
+// `totalWidth` pixels wide: from the column plus layout.minRowControl on, and in every width under
+// LabelColumn::Always.
+bool FrontLabelTakesColumn(float totalWidth);
 // The fit of a compact control that fits its content unless a width is set (rule 6 of
 // docs/api-conventions.md: `optionsWidth`, ImGui::SetNextItemWidth or ImGui::PushItemWidth): Column
 // with a set width, so it lines up in a column of fields, Text otherwise.

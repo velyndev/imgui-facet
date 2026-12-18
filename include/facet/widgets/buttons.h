@@ -53,6 +53,13 @@ struct ButtonOptions
 // button stays a Tab stop so the focus does not jump. Keeps only the hover, press and focus
 // animations under its id. A null label is treated as "".
 bool Button(const char* label, const ButtonOptions& options = {});
+// The size Button(label, options) has in this frame, in pixels at the current scale, without
+// submitting it: for a layout that needs the size of a control before it draws it (a row centered
+// by hand, a column as wide as its widest button). The width is the content's with
+// `options.width` 0 and the set width above 0; for a width that fills (kFill or below 0), which
+// depends on where the button stands, it is the content's as well, the least the button needs.
+// ImGui::SetNextItemWidth and a pushed item width are not read. {0, 0} outside a frame. (since 0.1)
+ImVec2 MeasureButton(const char* label, const ButtonOptions& options = {});
 
 // --- IconButton -------------------------------------------------------------------------------
 

@@ -2,6 +2,8 @@
 // feedback, fitted text, labels in front and above, the message line and the error records that
 // ValidationSummary reads.
 
+#include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <string>
 
@@ -139,6 +141,85 @@ TEST_CASE("A label in front takes the label column, or its text for a compact co
     CHECK(narrow.width == doctest::Approx(shortText.width));
     CHECK(fitFree == facet::internal::FrontLabelFit::Text);
     CHECK(fitSet == facet::internal::FrontLabelFit::Column);
+}
+
+TEST_CASE("PushLabelColumn(Always) keeps the label column in a control narrower than a labelled row")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    using facet::internal::FrontLabel;
+    using facet::internal::MeasureFrontLabel;
+    FrontLabel before;
+    FrontLabel narrow;
+    FrontLabel tiny;
+    FrontLabel wide;
+    FrontLabel compact;
+    FrontLabel nested;
+    FrontLabel after;
+    session.SetUi([&] {
+        const facet::ControlSize size = facet::ControlSize::Regular;
+        before = MeasureFrontLabel("Gain##a", size, facet::Px(200.0f));
+        facet::PushLabelColumn(facet::LabelColumn::Always);
+        narrow = MeasureFrontLabel("Gain##b", size, facet::Px(200.0f));
+        tiny = MeasureFrontLabel("Gain##c", size, facet::Px(100.0f));
+        wide = MeasureFrontLabel("Gain##d", size, facet::Px(600.0f));
+        // A compact control that fits its content keeps its label at the text.
+        compact = MeasureFrontLabel("Gain##e", size, facet::Px(200.0f), facet::internal::FrontLabelFit::Text);
+        facet::PushLabelColumn(facet::LabelColumn::Auto);
+        nested = MeasureFrontLabel("Gain##f", size, facet::Px(200.0f));
+        facet::PopLabelColumn();
+        facet::PopLabelColumn();
+        after = MeasureFrontLabel("Gain##g", size, facet::Px(200.0f));
+    });
+    session.Frame();
+    const float column = std::round(facet::Px(facet::T().layout.labelColumn));
+    // Auto: 200 units is narrower than the column and the narrowest row control, so the text.
+    CHECK(before.width < column);
+    // Always: the column there too, so the control starts where the controls of wide rows start.
+    CHECK(narrow.width == doctest::Approx(column));
+    CHECK(wide.width == doctest::Approx(column));
+    CHECK_FALSE(narrow.shown.truncated);
+    // Narrower than the column itself, the control keeps one control height and the label is cut.
+    CHECK(tiny.width == doctest::Approx(facet::Px(100.0f) - facet::ControlHeight(facet::ControlSize::Regular)));
+    CHECK(compact.width == doctest::Approx(before.width));
+    // The innermost push counts, and the rule ends with its pop.
+    CHECK(nested.width == doctest::Approx(before.width));
+    CHECK(after.width == doctest::Approx(before.width));
+}
+
+TEST_CASE("A narrow field under PushLabelColumn(Always) is drawn in its place in its first frame")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    bool always = false;
+    bool show = false;
+    float value = 0.4f;
+    std::string text = "Name";
+    session.SetUi([&] {
+        if (!show)
+            return;
+        if (always)
+            facet::PushLabelColumn(facet::LabelColumn::Always);
+        facet::TextField("Title", &text, {.width = 200.0f});
+        session.Track("field");
+        facet::Slider("Gain", &value, 0.0f, 1.0f, {.width = 200.0f});
+        session.Track("slider");
+        if (always)
+            facet::PopLabelColumn();
+    });
+    session.Frames(2);
+    show = true;
+    CHECK(session.FirstUnsettledFrame() == -1);
+    const ImRect field = session.ItemRect("field");
+    const std::uint64_t fitted = session.FrameHash(field);
+    // The rule changes where the label ends and the control starts, at once and for good.
+    always = true;
+    CHECK(session.FirstUnsettledFrame() == -1);
+    CHECK(session.ItemRect("field").GetWidth() == doctest::Approx(field.GetWidth()));
+    CHECK(session.FrameHash(field) != fitted);
+    always = false;
+    CHECK(session.FirstUnsettledFrame() == -1);
+    CHECK(session.FrameHash(field) == fitted);
 }
 
 TEST_CASE("Disabled pictures and colors share one opacity in every family")

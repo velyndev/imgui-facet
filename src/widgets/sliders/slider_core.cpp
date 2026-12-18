@@ -119,7 +119,7 @@ SliderFrame LayoutSliderFrame(ImVec2 origin, const char* label, float width, flo
     // The value is information, so it stays beside a track down to metrics.minSliderTrack, which still
     // gives the knob room to travel; only a shorter track drops it.
     const float minControl = std::max(m.knob * 2.0f, Px(T().metrics.minSliderTrack));
-    if (f.label.text != nullptr && width < RowFrontLabelColumn() + std::round(Px(T().layout.minRowControl)))
+    if (f.label.text != nullptr && !FrontLabelTakesColumn(width))
     {
         const float shared = RowLeadingColumn(origin.x, f.label.width);
         f.label.width = std::max(f.label.width, std::min(shared, std::floor(width * kFrontLabelMaxShare)));
