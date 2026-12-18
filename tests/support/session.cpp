@@ -89,6 +89,108 @@ void Session::SetUi(std::function<void()> code)
     ui = std::move(code);
 }
 
+namespace
+{
+
+// FNV-1a over raw bytes.
+void HashBytes(std::uint64_t& hash, const void* data, std::size_t size)
+{
+    const unsigned char* bytes = static_cast<const unsigned char*>(data);
+    for (std::size_t i = 0; i < size; ++i)
+    {
+        hash ^= bytes[i];
+        hash *= 1099511628211ull;
+    }
+}
+
+// Everything the draw data of the latest frame shows, or only what lies inside `area`: every
+// triangle with its clip rectangle, in draw order. A triangle whose corners are all fully
+// transparent shows nothing and is left out, and so is how the triangles are split into draw
+// commands, so two frames that render the same picture have the same hash.
+std::uint64_t HashDrawData(const ImRect* area)
+{
+    std::uint64_t hash = 14695981039346656037ull;
+    const ImDrawData* data = ImGui::GetDrawData();
+    if (data == nullptr)
+        return hash;
+    for (const ImDrawList* list : data->CmdLists)
+    {
+        for (const ImDrawCmd& cmd : list->CmdBuffer)
+        {
+            if (cmd.UserCallback != nullptr)
+                continue;
+            for (unsigned int i = 0; i + 2 < cmd.ElemCount; i += 3)
+            {
+                const ImDrawVert* corner[3];
+                bool visible = false;
+                bool inside = true;
+                for (unsigned int k = 0; k < 3; ++k)
+                {
+                    const ImDrawIdx index = list->IdxBuffer[static_cast<int>(cmd.IdxOffset + i + k)];
+                    corner[k] = &list->VtxBuffer[static_cast<int>(cmd.VtxOffset + index)];
+                    visible = visible || (corner[k]->col & IM_COL32_A_MASK) != 0;
+                    inside = inside && (area == nullptr || area->Contains(corner[k]->pos));
+                }
+                if (!visible || !inside)
+                    continue;
+                HashBytes(hash, &cmd.ClipRect, sizeof(cmd.ClipRect));
+                for (const ImDrawVert* vertex : corner)
+                {
+                    HashBytes(hash, &vertex->pos, sizeof(vertex->pos));
+                    HashBytes(hash, &vertex->uv, sizeof(vertex->uv));
+                    HashBytes(hash, &vertex->col, sizeof(vertex->col));
+                }
+            }
+        }
+    }
+    return hash;
+}
+
+} // namespace
+
+std::uint64_t Session::FrameHash(const ImRect& area) const
+{
+    return HashDrawData(&area);
+}
+
+int Session::DrawnVertices(const ImRect& area) const
+{
+    int count = 0;
+    const ImDrawData* data = ImGui::GetDrawData();
+    if (data == nullptr)
+        return count;
+    for (const ImDrawList* list : data->CmdLists)
+    {
+        for (const ImDrawCmd& cmd : list->CmdBuffer)
+        {
+            if (cmd.UserCallback != nullptr)
+                continue;
+            for (unsigned int i = 0; i < cmd.ElemCount; ++i)
+            {
+                const ImDrawIdx index = list->IdxBuffer[static_cast<int>(cmd.IdxOffset + i)];
+                const ImDrawVert& vertex = list->VtxBuffer[static_cast<int>(cmd.VtxOffset + index)];
+                if ((vertex.col & IM_COL32_A_MASK) != 0 && area.Contains(vertex.pos))
+                    ++count;
+            }
+        }
+    }
+    return count;
+}
+
+int Session::FirstUnsettledFrame(int count)
+{
+    std::vector<std::uint64_t> seen;
+    for (int i = 0; i < count; ++i)
+    {
+        Frame();
+        seen.push_back(frameHash);
+    }
+    for (int i = 0; i < count; ++i)
+        if (seen[static_cast<std::size_t>(i)] != seen.back())
+            return i;
+    return -1;
+}
+
 void Session::Frame()
 {
     ImGuiIO& io = ImGui::GetIO();
@@ -110,6 +212,7 @@ void Session::Frame()
         ImGui::End();
     facet::EndFrame();
     ImGui::Render();
+    frameHash = HashDrawData(nullptr);
     ApplyTextureRequests();
     ++frames;
 }

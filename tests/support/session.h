@@ -47,6 +47,7 @@
 // state that lives for the whole process (the theme, the scale, registered icons) is not reset
 // by a Session; a test that changes it restores it.
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -96,6 +97,31 @@ public:
     // Frames for this many seconds of frame time (at least one).
     void Seconds(float seconds);
     int FrameCount() const { return frames; }
+
+    // --- What a frame drew ----------------------------------------------------------------
+    // A hash of everything the latest frame shows: every triangle of its draw data (the position,
+    // texture coordinate and color of its corners) with its clip rectangle, in draw order. Fully
+    // transparent triangles are left out, and so is how the triangles are split into draw
+    // commands. Two frames with the same hash render the same picture. A layout that takes a
+    // frame to settle shows as a frame whose hash differs from the settled one:
+    //
+    //     change();                       // new content, a new id, a resize
+    //     std::vector<std::uint64_t> seen;
+    //     for (int i = 0; i < 4; ++i) { session.Frame(); seen.push_back(session.FrameHash()); }
+    //     for (const std::uint64_t hash : seen) CHECK(hash == seen.back());
+    //
+    // Keep the pointer away and animations off (reduced motion), or they change the picture too.
+    std::uint64_t FrameHash() const { return frameHash; }
+    // The same over the triangles that lie inside `area` only (screen pixels), for a test that
+    // watches one part of the frame.
+    std::uint64_t FrameHash(const ImRect& area) const;
+    // The vertices of the latest frame that lie inside `area` (screen pixels) and are not fully
+    // transparent: 0 means the frame shows nothing there.
+    int DrawnVertices(const ImRect& area) const;
+    // Runs `count` frames and returns the number (from 0) of the first one whose picture differs
+    // from the last one, or -1 when every frame drew the settled picture. Call it right after a
+    // change: -1 means the change showed without a frame that jumps.
+    int FirstUnsettledFrame(int count = 5);
 
     // Records the last submitted item under `name` (call inside the ui code).
     void Track(std::string_view name);
@@ -169,6 +195,7 @@ private:
     std::string clipboard;
     ImTextureID nextTextureId = 1;
     int frames = 0;
+    std::uint64_t frameHash = 0;
     bool facetStarted = false;
     bool ready = false;
 };
