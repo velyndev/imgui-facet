@@ -1409,6 +1409,51 @@ TEST_CASE("A title bar puts the caller's items before its window buttons and rep
     CHECK(seen == facet::WindowButton::Minimize);
 }
 
+TEST_CASE("A title bar puts its items in their place in the frame they appear or change")
+{
+    ReducedMotion motion;
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    bool show = false;
+    const char* label = "Sync";
+    bool second = false;
+    session.SetUi([&] {
+        if (!show)
+            return;
+        facet::BeginTitleBar("A title that is long enough to reach the items of the bar", {.windowButtons = true, .width = 520.0f});
+        facet::Button(label);
+        session.Track("item");
+        if (second)
+        {
+            ImGui::SameLine();
+            facet::Button("More");
+        }
+        facet::EndTitleBar();
+        session.Track("bar");
+    });
+    session.Frames(2);
+
+    // New: nothing is known of the items' width, and the first frame is the settled one.
+    show = true;
+    CHECK(session.FirstUnsettledFrame() == -1);
+    const float right = session.ItemRect("item").Max.x;
+    CHECK(right < session.ItemRect("bar").Max.x);
+    CHECK(right > session.ItemRect("bar").GetCenter().x);
+
+    // Another label, another item: the items end where they ended, and the title is cut where
+    // they begin now, from the frame of the change on.
+    label = "Synchronize everything";
+    CHECK(session.FirstUnsettledFrame() == -1);
+    CHECK(session.ItemRect("item").Max.x == doctest::Approx(right));
+    second = true;
+    CHECK(session.FirstUnsettledFrame() == -1);
+    CHECK(session.ItemRect("item").Max.x < right);
+    second = false;
+    label = "Go";
+    CHECK(session.FirstUnsettledFrame() == -1);
+    CHECK(session.ItemRect("item").Max.x == doctest::Approx(right));
+}
+
 TEST_CASE("A title bar records its caption, items and buttons for the hit test")
 {
     facet::test::Session session;

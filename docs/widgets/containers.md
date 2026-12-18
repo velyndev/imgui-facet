@@ -80,6 +80,8 @@ reaches the close button and the content. Status: ready.
 void EndAppFrame();
 class AppFrameScope;
 FrameHit AppFrameHitTest(ImVec2 point);
+bool AppFrameWindowMessage(void* window, unsigned int message, std::uintptr_t wParam, std::intptr_t lParam,
+                           std::intptr_t* result);
 ImVec2 AppFrameMinSize();
 ImVec2 AppFrameMaxSize();
 void SaveAppFramePlacement(const char* id, const FramePlacement& placement);
@@ -126,8 +128,10 @@ is set.
   `detail` in Footnote and labelSecondary. Where the items begin the title ends in an ellipsis and
   shows in full as a tooltip on hover; the detail gives way first.
 - **Trailing.** Items submitted between `BeginTitleBar` and `EndTitleBar` form a group that is
-  vertically centered on the bar and ends before the window buttons, placed with its width of the
-  last frame (kept under the id); use `ImGui::SameLine` between items as in any row. With
+  vertically centered on the bar and ends before the window buttons; use `ImGui::SameLine` between
+  items as in any row. The group's width is known only once its items are submitted, so the bar
+  moves what they drew to its place at `EndTitleBar` and draws the title after them: items that
+  are new or change their width stand in their place in that same frame. With
   `windowButtons`, three square plain buttons follow: minimize, maximize (restore while `maximized`)
   and close, named by `Strings::minimize`, `Strings::maximize`, `Strings::restore` and
   `Strings::close` in their tooltips. The close button takes the destructive fill on hover and press,
@@ -389,8 +393,30 @@ height, a negative value leaves that many units free below the area.
 While the content is taller than the area, it ends before the bar: the available width shrinks by
 the bar's gutter (the `scroll` tokens `barInset`, `barThicknessHover` and `barGap`, 16 units from
 the area's edge with the starting values), so nothing lies under the bar. Content that fits has the
-full width. The gutter follows the content of the previous frame, as the bar does. With
-`horizontal`, the content also stops that far above the horizontal bar.
+full width. With `horizontal`, the content also stops that far above the horizontal bar.
+
+`gutter` says when that strip is kept free:
+
+- `ScrollGutter::WhileScrolling` (the default): while the content is taller than the area, so the
+  content changes its width when the bar comes or goes. It does so in one step and no frame shows
+  it at the wrong width. The frame in which the content's height crosses the area's is still laid
+  out at the old width, since nothing is known of the content before it is submitted; that frame
+  is not shown, the picture of the frame before stands in its place, and the next frame has the
+  new width. The same holds for the frame an area lays out at the full width on trial (content
+  that reflows with its width, tiles in columns or wrapped text, can fit at the full width and
+  overflow beside the gutter) when the trial does not fit. An area that has just appeared has no
+  frame before: where its content scrolls it is not drawn in its first frame and appears in the
+  next, with the gutter. Parts that follow their place with motion (a selection pill, a slider's
+  knob) ease into a changed width over the next frames, as after any resize.
+- `ScrollGutter::Always`: in every frame. The content has one width whether or not it scrolls, so
+  nothing reflows when the bar comes or goes and no frame is laid out on trial. For a page whose
+  content fills the width and grows and shrinks past the area's height (a list of cards, a form
+  with sections that open).
+- `ScrollGutter::None`: never. The bar lies over the content, for a caller that keeps the strip
+  clear itself.
+
+The bar and the edge fades are drawn for the content of the frame they are drawn in: content that
+grows or shrinks moves the thumb in that same frame.
 
 Keyboard navigation crosses into the area and scrolls it to the focused item; with the focus inside,
 Page Up and Page Down move it by a page and Home and End to the ends. `ImGui::SetScrollHereY` and
@@ -530,7 +556,29 @@ if (facet::BeginAppFrame("app", {.hostMaximized = maximized, .minSize = {640.0f,
     facet::EndAppFrame();
 }
 
-// Window procedure of the host
+// Window procedure of the host. One call answers the hit test (HTCAPTION, the edges and corners,
+// HTMAXBUTTON for the maximize button), passes a press on the maximize button to Dear ImGui, sets
+// the cursor over it and fills in the size limits of BeginAppFrame:
+if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wParam, lParam))
+    return 1;
+std::intptr_t result = 0;
+if (facet::AppFrameWindowMessage(hwnd, msg, wParam, lParam, &result))
+    return static_cast<LRESULT>(result);
+// ... the host's own messages, then DefWindowProc ...
+```
+
+A host that keeps its window from being dragged for a while (a dialog is open) changes the answer
+to the hit test before it returns it:
+
+```cpp
+if (msg == WM_NCHITTEST && dialogOpen && (result == HTCAPTION || result == HTMAXBUTTON))
+    return HTCLIENT;
+```
+
+A host that answers the messages itself uses the pieces the call is made of. The hit test maps
+`AppFrameHitTest` to the system's codes:
+
+```cpp
 case WM_NCHITTEST:
     switch (facet::AppFrameHitTest(ClientPoint(hwnd, lParam)))
     {

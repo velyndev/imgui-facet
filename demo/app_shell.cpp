@@ -1,6 +1,7 @@
 #include "app_shell.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <iterator>
 #include <string_view>
@@ -440,23 +441,11 @@ LRESULT AppShell::HitTest(LPARAM lParam) const
     // layouts); minimize and close are drawn buttons that take ordinary clicks.
     if (appFrameHitTest && imguiInput)
     {
-        switch (facet::AppFrameHitTest(ImVec2(static_cast<float>(point.x), static_cast<float>(point.y))))
-        {
-        case facet::FrameHit::Left: return HTLEFT;
-        case facet::FrameHit::Right: return HTRIGHT;
-        case facet::FrameHit::Top: return HTTOP;
-        case facet::FrameHit::Bottom: return HTBOTTOM;
-        case facet::FrameHit::TopLeft: return HTTOPLEFT;
-        case facet::FrameHit::TopRight: return HTTOPRIGHT;
-        case facet::FrameHit::BottomLeft: return HTBOTTOMLEFT;
-        case facet::FrameHit::BottomRight: return HTBOTTOMRIGHT;
-        case facet::FrameHit::Caption: return captionBlocked ? HTCLIENT : HTCAPTION;
-        case facet::FrameHit::MaximizeButton: return captionBlocked ? HTCLIENT : HTMAXBUTTON;
-        case facet::FrameHit::MinimizeButton:
-        case facet::FrameHit::CloseButton:
-        case facet::FrameHit::Client: return HTCLIENT;
-        }
-        return HTCLIENT;
+        std::intptr_t code = HTCLIENT;
+        facet::AppFrameWindowMessage(hwnd, WM_NCHITTEST, 0, lParam, &code);
+        if (captionBlocked && (code == HTCAPTION || code == HTMAXBUTTON))
+            return HTCLIENT;
+        return static_cast<LRESULT>(code);
     }
 
     // Overlay mode: the overlay's input regions (the shell) take their points first.
@@ -524,17 +513,19 @@ LRESULT AppShell::WndProc(UINT msg, WPARAM wParam, LPARAM lParam)
             return HitTest(lParam);
         break;
 
-    // Over HTMAXBUTTON Windows sends non-client button messages. The Dear ImGui backend turns
-    // the non-client mouse moves into positions but not the buttons: they are passed on here
-    // and kept from DefWindowProc, so the drawn maximize button shows hover and press and
-    // reports its activation. A double click there counts as two clicks.
+    // Over HTMAXBUTTON Windows sends non-client messages. The Dear ImGui backend turns the
+    // non-client mouse moves into positions but neither the buttons nor the cursor: the app frame
+    // passes the buttons on and keeps them from DefWindowProc, so the drawn maximize button shows
+    // hover and press and reports its activation, and sets the cursor the button asks for.
     case WM_NCLBUTTONDOWN:
     case WM_NCLBUTTONDBLCLK:
     case WM_NCLBUTTONUP:
-        if (wParam == HTMAXBUTTON && imguiInput)
+    case WM_SETCURSOR:
+        if (imguiInput)
         {
-            ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, msg != WM_NCLBUTTONUP);
-            return 0;
+            std::intptr_t result = 0;
+            if (facet::AppFrameWindowMessage(hwnd, msg, wParam, lParam, &result))
+                return static_cast<LRESULT>(result);
         }
         break;
 

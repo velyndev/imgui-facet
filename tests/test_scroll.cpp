@@ -924,6 +924,244 @@ TEST_CASE("Scroll area: content that fits at the full width does not keep a bar 
     }
 }
 
+TEST_CASE("Scroll area: a trial frame shows the picture of the frame before, not the trial layout")
+{
+    MotionGuard guard;
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    int rows = 8;
+    float widest = 0.0f;    // the widest the content was laid out since the last reset
+    float narrowest = 0.0f;
+    session.SetUi([&] {
+        if (fi::BeginScrollAreaCore("area", {.size = ImVec2(300.0f, 200.0f)}))
+        {
+            // Rows that fill the width, so a frame laid out at another width draws another picture.
+            const float available = ImGui::GetContentRegionAvail().x;
+            widest = std::max(widest, available);
+            narrowest = narrowest > 0.0f ? std::min(narrowest, available) : available;
+            for (int i = 0; i < rows; ++i)
+            {
+                ImGui::PushID(i);
+                ImGui::Button("Row", ImVec2(available, 26.0f));
+                ImGui::PopID();
+            }
+            fi::EndScrollAreaCore();
+        }
+    });
+    const float pad = fi::FocusRingOutset();
+    const float full = 300.0f - pad * 2.0f;
+    const float beside = 300.0f - pad - fi::ScrollBarGutter();
+    // The rows outgrow the area by less than its height: the area tries the full width once.
+    session.Frames(10);
+    REQUIRE(narrowest == doctest::Approx(beside));
+
+    // One more row. The frames that follow hold a trial at the full width (the content's height
+    // changed), and every one of them shows the settled picture.
+    rows = 9;
+    widest = 0.0f;
+    narrowest = 0.0f;
+    CHECK(session.FirstUnsettledFrame(10) == -1);
+    CHECK(widest == doctest::Approx(full));     // a trial frame was laid out at the full width
+    CHECK(narrowest == doctest::Approx(beside));
+    // Settled: beside the gutter again, and no further trial.
+    widest = 0.0f;
+    CHECK(session.FirstUnsettledFrame(6) == -1);
+    CHECK(widest == doctest::Approx(beside));
+}
+
+TEST_CASE("Scroll area: a new area whose content scrolls is first shown with its gutter")
+{
+    MotionGuard guard;
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    bool showLong = false;
+    bool showShort = false;
+    float width[2] = {0.0f, 0.0f};  // the available width of the latest frame, per area
+    const auto area = [&](const char* id, int rows, float* available) {
+        if (fi::BeginScrollAreaCore(id, {.size = ImVec2(300.0f, 200.0f)}))
+        {
+            *available = ImGui::GetContentRegionAvail().x;
+            for (int i = 0; i < rows; ++i)
+            {
+                ImGui::PushID(i);
+                ImGui::Button("Row", ImVec2(*available, 26.0f));
+                ImGui::PopID();
+            }
+            fi::EndScrollAreaCore();
+        }
+        session.Track(id);
+    };
+    session.SetUi([&] {
+        if (showLong)
+            area("long", 12, &width[0]);
+        if (showShort)
+            area("short", 3, &width[1]);
+    });
+    session.Frames(2);
+    const float pad = fi::FocusRingOutset();
+    const float full = 300.0f - pad * 2.0f;
+    const float beside = 300.0f - pad - fi::ScrollBarGutter();
+
+    // Nothing is known of a new area's content, so its first frame is laid out at the full width.
+    // The content scrolls: that frame is not shown, and the next one is the settled picture.
+    showLong = true;
+    session.Frame();
+    CHECK(width[0] == doctest::Approx(full));
+    CHECK(session.DrawnVertices(session.ItemRect("long")) == 0);
+    CHECK(session.FirstUnsettledFrame() == -1);
+    CHECK(width[0] == doctest::Approx(beside));
+    CHECK(session.DrawnVertices(session.ItemRect("long")) > 0);
+
+    // Content that fits is right at the full width: it shows in its first frame.
+    showLong = false;
+    session.Frames(2);
+    showShort = true;
+    CHECK(session.FirstUnsettledFrame() == -1);
+    CHECK(width[1] == doctest::Approx(full));
+    CHECK(session.DrawnVertices(session.ItemRect("short")) > 0);
+}
+
+TEST_CASE("Scroll area: the gutter comes and goes in one step, with no frame at the wrong width")
+{
+    MotionGuard guard;
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    int rows = 3;
+    float available = 0.0f;
+    session.SetUi([&] {
+        if (fi::BeginScrollAreaCore("area", {.size = ImVec2(300.0f, 200.0f)}))
+        {
+            available = ImGui::GetContentRegionAvail().x;
+            for (int i = 0; i < rows; ++i)
+            {
+                ImGui::PushID(i);
+                ImGui::Button("Row", ImVec2(available, 26.0f));
+                ImGui::PopID();
+            }
+            fi::EndScrollAreaCore();
+        }
+    });
+    session.Frames(4);
+    const float pad = fi::FocusRingOutset();
+    const float full = 300.0f - pad * 2.0f;
+    const float beside = 300.0f - pad - fi::ScrollBarGutter();
+    REQUIRE(available == doctest::Approx(full));
+    const std::uint64_t fitting = session.FrameHash();
+
+    // The content outgrows the area. That frame is still laid out at the full width, which is not
+    // the layout that stays, so it is not shown: the picture of the frame before stands in its
+    // place, and every frame after it is the settled one with the gutter.
+    rows = 12;
+    session.Frame();
+    CHECK(available == doctest::Approx(full));
+    CHECK(session.FrameHash() == fitting);
+    CHECK(session.FirstUnsettledFrame(8) == -1);
+    CHECK(available == doctest::Approx(beside));
+    const std::uint64_t scrolling = session.FrameHash();
+    CHECK(scrolling != fitting);
+
+    // The content fits again. That frame still has the gutter and is not shown either; the next
+    // one tries the full width, which fits, and is the layout that stays.
+    rows = 3;
+    session.Frame();
+    CHECK(available == doctest::Approx(beside));
+    CHECK(session.FrameHash() == scrolling);
+    CHECK(session.FirstUnsettledFrame(8) == -1);
+    CHECK(available == doctest::Approx(full));
+    CHECK(session.FrameHash() == fitting);
+}
+
+TEST_CASE("Scroll area: content that crosses the area's height in every frame is never held back twice")
+{
+    MotionGuard guard;
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    int rows = 3;
+    session.SetUi([&] {
+        if (fi::BeginScrollAreaCore("area", {.size = ImVec2(300.0f, 200.0f)}))
+        {
+            const float available = ImGui::GetContentRegionAvail().x;
+            for (int i = 0; i < rows; ++i)
+            {
+                ImGui::PushID(i);
+                ImGui::Button("Row", ImVec2(available, 26.0f));
+                ImGui::PopID();
+            }
+            fi::EndScrollAreaCore();
+        }
+        session.Track("area");
+    });
+    // What the area draws with few rows and with many, settled.
+    session.Frames(6);
+    const ImRect area = session.ItemRect("area");
+    const int few = session.DrawnVertices(area);
+    rows = 12;
+    session.Frames(6);
+    const int many = session.DrawnVertices(area);
+    REQUIRE(many > few * 2);
+    const int between = (few + many) / 2;
+
+    // The row count flips every frame. A picture of the frame before stands in for one frame at
+    // most, so the area never shows the other row count two frames in a row.
+    bool heldBefore = false;
+    int heldTwice = 0;
+    int held = 0;
+    for (int frame = 0; frame < 16; ++frame)
+    {
+        rows = rows == 3 ? 12 : 3;
+        session.Frame();
+        const bool showsMany = session.DrawnVertices(area) > between;
+        const bool heldNow = showsMany != (rows == 12);
+        heldTwice += heldNow && heldBefore ? 1 : 0;
+        held += heldNow ? 1 : 0;
+        heldBefore = heldNow;
+    }
+    CHECK(heldTwice == 0);
+    CHECK(held < 16);
+}
+
+TEST_CASE("Scroll area: the gutter option keeps one content width, or leaves the bar over the content")
+{
+    MotionGuard guard;
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    int rows = 2;
+    float always[2] = {0.0f, 0.0f};   // the narrowest and the widest the content was laid out
+    float none[2] = {0.0f, 0.0f};
+    const auto note = [](float* range, float value) {
+        range[0] = range[0] > 0.0f ? std::min(range[0], value) : value;
+        range[1] = std::max(range[1], value);
+    };
+    session.SetUi([&] {
+        if (facet::BeginScrollArea("always", {.width = 300.0f, .height = 200.0f, .gutter = facet::ScrollGutter::Always}))
+        {
+            note(always, ImGui::GetContentRegionAvail().x);
+            for (int i = 0; i < rows; ++i)
+                ImGui::Dummy(ImVec2(40.0f, 26.0f));
+            facet::EndScrollArea();
+        }
+        if (facet::BeginScrollArea("none", {.width = 300.0f, .height = 200.0f, .gutter = facet::ScrollGutter::None}))
+        {
+            note(none, ImGui::GetContentRegionAvail().x);
+            for (int i = 0; i < rows; ++i)
+                ImGui::Dummy(ImVec2(40.0f, 26.0f));
+            facet::EndScrollArea();
+        }
+    });
+    const float pad = fi::FocusRingOutset();
+    // Content that fits, content that scrolls a little, content that scrolls far, and back: the
+    // width is the same in every frame, the first of each included.
+    for (const int count : {2, 8, 60, 8, 2})
+    {
+        rows = count;
+        session.Frames(8);
+    }
+    CHECK(always[0] == doctest::Approx(300.0f - pad - fi::ScrollBarGutter()));
+    CHECK(always[1] == doctest::Approx(always[0]));
+    CHECK(none[0] == doctest::Approx(300.0f - pad * 2.0f));
+    CHECK(none[1] == doctest::Approx(none[0]));
+}
+
 TEST_CASE("Scroll area: edge fades draw the surface color where content continues")
 {
     MotionGuard guard;

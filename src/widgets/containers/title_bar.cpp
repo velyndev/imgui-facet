@@ -2,15 +2,20 @@
 //
 // Layout from the leading edge: spacing.md, the icon, the title in Headline, the detail in
 // Footnote and labelSecondary; from the trailing edge: the window buttons (square plain buttons
-// of the control height), then the caller's items, placed so they end before the buttons with
-// their width of the last frame (kept under the id). The title and the detail are cut with an
-// ellipsis where the items begin; the detail gives way first. The bar's free area is the caption
-// the app frame reports to the host (container_layout.h keeps the regions of each frame).
+// of the control height), then the caller's items, which end before the buttons. Their width is
+// known only once they are submitted, so they are first placed by their width of the last frame
+// (kept under the id), and EndTitleBar moves what they drew to where their width of this frame
+// puts them (popup_replay.h): items that are new or changed stand in their place in that same
+// frame. The title and the detail are drawn after them, cut with an ellipsis where the items
+// begin; the detail gives way first. The bar's free area is the caption the app frame reports to
+// the host (container_layout.h keeps the regions of each frame).
 
 #include "facet/widgets/containers.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstring>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -24,6 +29,7 @@
 #include "internal/focus.h"
 #include "internal/item.h"
 #include "internal/popup_host.h"
+#include "internal/popup_replay.h"
 #include "internal/scope_stack.h"
 #include "internal/state_storage.h"
 #include "widgets/buttons/button_look.h"
@@ -35,6 +41,9 @@ namespace
 {
 
 constexpr int kTitleBarDepth = 4;
+// Bytes kept of the title and of the detail between BeginTitleBar and EndTitleBar, which draws
+// them; a longer text is cut there.
+constexpr int kTitleBarText = 256;
 
 struct TitleBarState
 {
@@ -48,10 +57,32 @@ struct TitleBarEntry
     ImGuiID id = 0;
     ImRect bar;
     float itemsRight = 0.0f;  // where the caller's items end
-    float itemsLeft = 0.0f;   // where they start, from the last frame's width
+    float itemsLeft = 0.0f;   // where they were placed, from the last frame's width
     bool windowButtons = false;
     bool maximized = false;
+    bool disabled = false;
+    Icon icon;
+    char label[kTitleBarText] = {};   // the visible part of the label
+    char detail[kTitleBarText] = {};
+    internal::DrawSpan items;         // what the caller's items drew
 };
+
+// Copies `text` up to `end` (null: its terminator) into `out`, cut at a whole UTF-8 character.
+void CopyTitleText(char (&out)[kTitleBarText], const char* text, const char* end)
+{
+    out[0] = '\0';
+    if (text == nullptr)
+        return;
+    std::size_t length = end != nullptr ? static_cast<std::size_t>(end - text) : std::strlen(text);
+    if (length > kTitleBarText - 1)
+    {
+        length = kTitleBarText - 1;
+        while (length > 0 && (static_cast<unsigned char>(text[length]) & 0xC0) == 0x80)
+            --length;
+    }
+    std::memcpy(out, text, length);
+    out[length] = '\0';
+}
 
 struct TitleBarStack
 {
@@ -156,46 +187,17 @@ void BeginTitleBar(const char* label, const TitleBarOptions& options)
         options.windowButtons ? WindowButtonsWidth(m, gap) + (height - m.height) * 0.5f + Px(t.spacing.sm) : pad;
     entry.itemsRight = entry.bar.Max.x - buttons;
     const TitleBarState& state = internal::GetState<TitleBarState>(entry.id);
-    entry.itemsLeft = std::max(entry.bar.Min.x, entry.itemsRight - state.itemsWidth);
+    entry.itemsLeft = std::round(std::max(entry.bar.Min.x, entry.itemsRight - state.itemsWidth));
+    entry.disabled = disabled;
+    entry.icon = options.icon;
+    CopyTitleText(entry.label, label, ImGui::FindRenderedTextEnd(label));
+    CopyTitleText(entry.detail, options.detail, nullptr);
 
     ImGui::BeginGroup();
-    // Icon, title and detail, cut where the items begin; the detail gives way first.
-    ImDrawList* drawList = window->DrawList;
-    const char* labelEnd = ImGui::FindRenderedTextEnd(label);
-    const float textRight = entry.itemsLeft - (state.itemsWidth > 0.0f ? Px(t.spacing.sm) : 0.0f);
-    float x = entry.bar.Min.x + pad;
-    bool cut = false;
-    ImRect titleRect;
-    if (ImGui::IsRectVisible(entry.bar.Min, entry.bar.Max))
-    {
-        const internal::ControlTextScope text(TextStyle::Headline);
-        const float textY = CenteredTextY(entry.bar.Min.y, height);
-        if (options.icon.IsValid())
-        {
-            internal::DrawControlIcon(drawList, options.icon, x, entry.bar.GetCenter().y, text.IconSize(),
-                                      ToU32(internal::ControlSecondaryColor(disabled)));
-            x += text.IconSize() + Px(t.spacing.sm);
-        }
-        const internal::FittedText title = internal::FitText(label, labelEnd, std::max(0.0f, textRight - x));
-        cut = title.truncated;
-        drawList->AddText(ImVec2(x, textY), ToU32(internal::ControlLabelColor(disabled)), title.text);
-        titleRect = ImRect(ImVec2(x, entry.bar.Min.y), ImVec2(x + title.width, entry.bar.Max.y));
-        x += title.width;
-        if (options.detail != nullptr && options.detail[0] != '\0' && !cut)
-        {
-            const internal::ControlTextScope footnote(TextStyle::Footnote);
-            const float dx = x + Px(t.spacing.sm);
-            const internal::FittedText detail = internal::FitText(options.detail, nullptr, std::max(0.0f, textRight - dx));
-            drawList->AddText(ImVec2(dx, CenteredTextY(entry.bar.Min.y, height)),
-                              ToU32(internal::ControlSecondaryColor(disabled)), detail.text);
-        }
-    }
-    const bool hovered = window == GImGui->HoveredWindow && ImGui::IsMouseHoveringRect(titleRect.Min, titleRect.Max);
-    internal::CutTextTooltip(ImHashStr("##title", 0, entry.id), titleRect, hovered, false, label, labelEnd, cut);
-
     // The caller's items, vertically centered on the bar. The cursor is moved without marking it
     // as set by the caller, so a bar without items ends cleanly.
     window->DC.CursorPos = ImVec2(entry.itemsLeft, std::floor(entry.bar.GetCenter().y - m.height * 0.5f));
+    entry.items = internal::BeginDrawSpan(window);
     ImGui::BeginGroup();
     // EndGroup grows a group to the last item, so an empty group would take the size of whatever
     // was submitted before the bar: start from an empty last item at the cursor.
@@ -223,12 +225,55 @@ void EndTitleBar()
     if (g.CurrentWindow != window)
         return;  // the caller ended the window inside the bar; Dear ImGui reports that itself
 
-    // The caller's items: their width for the next frame.
+    // The caller's items end before the window buttons. They were placed by their width of the last
+    // frame; what they drew moves to where their width of this frame puts them.
     ImGui::EndGroup();
+    internal::EndDrawSpan(&entry.items);
     const ImRect group = g.LastItemData.Rect;
     const bool hasItems = group.GetWidth() > 0.0f;
-    const ImRect items = hasItems ? group : ImRect();
-    internal::GetState<TitleBarState>(entry.id).itemsWidth = hasItems ? group.GetWidth() : 0.0f;
+    const float itemsWidth = hasItems ? group.GetWidth() : 0.0f;
+    const float itemsLeft = std::round(std::max(entry.bar.Min.x, entry.itemsRight - itemsWidth));
+    float shift = hasItems ? itemsLeft - entry.itemsLeft : 0.0f;
+    if (std::fabs(shift) < 0.5f || !entry.items.movable)
+        shift = 0.0f;
+    internal::MoveDrawSpan(entry.items, ImVec2(shift, 0.0f));
+    const ImRect items = hasItems ? ImRect(group.Min.x + shift, group.Min.y, group.Max.x + shift, group.Max.y) : ImRect();
+    internal::GetState<TitleBarState>(entry.id).itemsWidth = itemsWidth;
+
+    // Icon, title and detail, cut where the items begin; the detail gives way first.
+    const Theme& t = T();
+    const float height = entry.bar.GetHeight();
+    const float textRight = hasItems ? items.Min.x - Px(t.spacing.sm) : entry.itemsRight;
+    bool cut = false;
+    ImRect titleRect;
+    if (ImGui::IsRectVisible(entry.bar.Min, entry.bar.Max))
+    {
+        ImDrawList* drawList = window->DrawList;
+        float x = entry.bar.Min.x + Px(t.spacing.md);
+        const internal::ControlTextScope text(TextStyle::Headline);
+        const float textY = CenteredTextY(entry.bar.Min.y, height);
+        if (entry.icon.IsValid())
+        {
+            internal::DrawControlIcon(drawList, entry.icon, x, entry.bar.GetCenter().y, text.IconSize(),
+                                      ToU32(internal::ControlSecondaryColor(entry.disabled)));
+            x += text.IconSize() + Px(t.spacing.sm);
+        }
+        const internal::FittedText title = internal::FitText(entry.label, nullptr, std::max(0.0f, textRight - x));
+        cut = title.truncated;
+        drawList->AddText(ImVec2(x, textY), ToU32(internal::ControlLabelColor(entry.disabled)), title.text);
+        titleRect = ImRect(ImVec2(x, entry.bar.Min.y), ImVec2(x + title.width, entry.bar.Max.y));
+        x += title.width;
+        if (entry.detail[0] != '\0' && !cut)
+        {
+            const internal::ControlTextScope footnote(TextStyle::Footnote);
+            const float dx = x + Px(t.spacing.sm);
+            const internal::FittedText detail = internal::FitText(entry.detail, nullptr, std::max(0.0f, textRight - dx));
+            drawList->AddText(ImVec2(dx, CenteredTextY(entry.bar.Min.y, height)),
+                              ToU32(internal::ControlSecondaryColor(entry.disabled)), detail.text);
+        }
+    }
+    const bool hovered = window == g.HoveredWindow && ImGui::IsMouseHoveringRect(titleRect.Min, titleRect.Max);
+    internal::CutTextTooltip(ImHashStr("##title", 0, entry.id), titleRect, hovered, false, entry.label, nullptr, cut);
 
     internal::TitleBarRegions regions;
     regions.rootWindow = window->RootWindow != nullptr ? window->RootWindow->ID : window->ID;

@@ -31,6 +31,8 @@ bool BeginScrollArea(const char* id, const ScrollAreaOptions& options)
     desc.size.y = options.height > 0.0f ? Px(options.height) : (options.height < 0.0f ? -Px(-options.height) : 0.0f);
     desc.horizontal = options.horizontal;
     desc.edgeFades = options.edgeFades;
+    desc.gutter = options.gutter != ScrollGutter::None;
+    desc.gutterAlways = options.gutter == ScrollGutter::Always;
     if (!internal::BeginScrollAreaCore(id, desc))
         return false;
     internal::PushScope("BeginScrollArea");

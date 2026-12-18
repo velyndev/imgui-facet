@@ -56,10 +56,18 @@
 // horizontal bar, and beside a vertical bar in an area that also scrolls sideways, the strip
 // counts as content at the far end, so scrolled to that end the content stops before the bar.
 // The area's padding lies inside the gutter. The gutter follows the content of the previous
-// frame, as the bar itself does: it appears one frame after the content outgrows the area.
-// Content that reflows may fit at the full width and not beside the gutter; the area then lays
-// it out once at the full width and stays without a bar when that fits (scroll.cpp,
-// KeepsBarGutter), so the gutter never causes the bar it makes room for.
+// frame, because the content is laid out before its height is known: the frame in which the
+// content's height crosses the area's is laid out at the old width. That frame is not shown. The
+// picture of the frame before stands in its place (popup_replay.h), so the content changes its
+// width one frame later and in one step, and the bar comes and goes with the gutter. An area that
+// has just appeared has no frame before: where its content scrolls it is not drawn in its first
+// frame, which was laid out at the full width, and appears in the next one with the gutter.
+// Content that reflows may fit at the full width and not beside the gutter; the area then lays it
+// out once at the full width, on trial, and stays without a bar when that fits (scroll.cpp,
+// KeepsBarGutter), so the gutter never causes the bar it makes room for. A trial that does not
+// fit is not shown either. ScrollAreaDesc::gutterAlways keeps the gutter in every frame instead,
+// so the content has one width. The bars and the edge fades are drawn for the content of the
+// frame they are drawn in.
 //
 //     // List core: bring the focused row into view.
 //     ScrollAreaRevealRect(ImGui::GetCurrentWindow(), rowRect, ScrollAlign::Nearest);
@@ -146,6 +154,10 @@ struct ScrollAreaDesc
     // for a caller that lays its content out before the area opens and keeps ScrollBarGutter()
     // free itself, so its layout does not move when the content starts to scroll.
     bool gutter = true;
+    // With gutter: keeps the gutter beside the vertical bar free in every frame, whether or not the
+    // content scrolls. The content then has one width for good: nothing reflows when the bar comes
+    // or goes, and no frame is laid out on trial.
+    bool gutterAlways = false;
 };
 
 // The strip an area's content keeps free along an edge while a bar runs there, in pixels from

@@ -15,6 +15,7 @@
 // XScope class that follows the same rule. facet::EndFrame reports a Begin whose End was not
 // called. Null pointers, null labels and out-of-range values follow rule 14.
 
+#include <cstdint>
 #include <span>
 
 #include <imgui.h>
@@ -122,6 +123,7 @@ private:
 // the buttons: the host passes WM_NCLBUTTONDOWN and WM_NCLBUTTONUP with HTMAXBUTTON to
 // io.AddMouseButtonEvent(0, down) and returns 0 without calling DefWindowProc, so the drawn
 // maximize button shows hover and press and TitleBarButtonPressed reports it.
+// AppFrameWindowMessage below does all of this for a Win32 host in one call.
 enum class FrameHit
 {
     Client,          // Facet content: the host passes the input to Dear ImGui
@@ -148,6 +150,29 @@ FrameHit AppFrameHitTest(ImVec2 point);
 // the host's size limits; {0, 0} where none was set.
 ImVec2 AppFrameMinSize();
 ImVec2 AppFrameMaxSize();
+
+// For a Win32 host: answers the window messages an app frame takes part in, so the window
+// procedure has one call for them. `window` is the HWND and the next three parameters are the
+// window procedure's own. Returns true when it answered the message; `*result` is then what the
+// window procedure returns (a null `result` is allowed). It answers:
+//   - WM_NCHITTEST with AppFrameHitTest for the point as the system's code: HTCAPTION, the edges
+//     and corners, HTMAXBUTTON for the maximize button (so the system shows its snap layouts over
+//     it) and HTCLIENT for everything else, the minimize and close buttons included;
+//   - WM_NCLBUTTONDOWN, WM_NCLBUTTONDBLCLK and WM_NCLBUTTONUP over HTMAXBUTTON, by passing the
+//     button to Dear ImGui and keeping the message from DefWindowProc, so the drawn maximize
+//     button shows hover and press and TitleBarButtonPressed reports it;
+//   - WM_SETCURSOR over HTMAXBUTTON with the cursor Dear ImGui asked for in the last frame, as
+//     over the other drawn buttons (not with ImGuiConfigFlags_NoMouseCursorChange);
+//   - WM_GETMINMAXINFO with AppFrameMinSize and AppFrameMaxSize as the tracking sizes, where the
+//     frame set one.
+// Every other message, and every message while no Dear ImGui context is current, is left alone.
+// Call it after ImGui_ImplWin32_WndProcHandler and before the host's own handling:
+//     std::intptr_t result = 0;
+//     if (facet::AppFrameWindowMessage(hwnd, msg, wParam, lParam, &result))
+//         return static_cast<LRESULT>(result);
+// (since 0.1)
+bool AppFrameWindowMessage(void* window, unsigned int message, std::uintptr_t wParam, std::intptr_t lParam,
+                           std::intptr_t* result);
 
 // The host window's placement. The position stays in physical pixels of the virtual screen,
 // because monitors of different scales share that one coordinate space and a position in units
@@ -197,8 +222,10 @@ struct TitleBarOptions
 
 // A title row: icon, the visible label part as title (truncated with an ellipsis when narrow),
 // detail, then the caller's items, then the window buttons. Items submitted between
-// BeginTitleBar and EndTitleBar sit at the trailing end, right-aligned with their widths from
-// the last frame. The free area of the bar is the drag region (Caption in AppFrameHitTest).
+// BeginTitleBar and EndTitleBar sit at the trailing end and end before the window buttons, in the
+// frame they appear or change their width as in every other (EndTitleBar moves what they drew to
+// its place; what the items report in that one frame is where they were first laid out). The
+// free area of the bar is the drag region (Caption in AppFrameHitTest).
 // EndTitleBar is always called. A window button press is read with TitleBarButtonPressed. The
 // window buttons are named by Strings::minimize, Strings::maximize, Strings::restore and
 // Strings::close.
@@ -516,18 +543,29 @@ private:
 
 // --- Scroll area and virtual list ----------------------------------------------------------------
 
+// When a scroll area keeps the strip beside its vertical scrollbar free of content. (since 0.1)
+enum class ScrollGutter
+{
+    WhileScrolling,  // while the content is taller than the area; content that fits has the full width, so the width changes when the bar comes or goes
+    Always,          // in every frame: the content has one width whether or not it scrolls
+    None,            // never: the bar lies over the content, which the caller keeps clear of it
+};
+
 struct ScrollAreaOptions
 {
     bool horizontal = false;           // also scrolls sideways
     bool edgeFades = true;             // content fades out at an edge that has more content behind it
     float width = 0.0f;                // units; 0 fills the available width
     float height = 0.0f;               // units; 0 fills the available height
+    ScrollGutter gutter = ScrollGutter::WhileScrolling;  // when the strip beside the vertical bar is kept free of content (since 0.1)
 };
 
 // A scrolling region (a Dear ImGui child window) with an overlay scrollbar that shows at full
 // strength while scrolling or hovered and dimmed otherwise (scroll.barRestOpacity), smooth wheel
 // scrolling and edge fades. While the content scrolls, the available width ends before the bar
-// (the scroll tokens barInset, barThicknessHover and barGap), so nothing lies under it. The
+// (the scroll tokens barInset, barThicknessHover and barGap), so nothing lies under it; with
+// ScrollGutter::Always it ends there in every frame, so content that fills the width never
+// reflows when the bar comes or goes. The
 // keyboard scrolls it when a child has focus (Page Up and Down, Home and End). Inside,
 // ImGui::SetScrollHereY and the other stock scroll calls work. Returns false while it is out of
 // sight (Facet then closes its child window itself); call EndScrollArea only after true. The

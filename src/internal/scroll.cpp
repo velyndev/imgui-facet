@@ -38,6 +38,7 @@
 #include "internal/keys.h"
 #include "internal/list_view.h"
 #include "internal/popup_host.h"
+#include "internal/popup_replay.h"
 #include "internal/subsystem.h"
 
 namespace facet::internal
@@ -122,6 +123,13 @@ struct OpenArea
     float insetTop = 0.0f;           // pixels kept free above the vertical bar (BeginScrollAreaBars)
     float insetLeft = 0.0f;          // pixels kept free left of the horizontal bar
     bool barsOnly = false;           // opened by BeginScrollAreaBars: no clip rect, no child window
+    bool trial = false;              // this frame lays the content out at the full width on trial (KeepsBarGutter)
+    bool mayTry = false;             // the gutter comes and goes with the bar: a trial may follow this frame
+    bool fitHeight = false;          // the height follows the content: no vertical range
+    // The scroll range the bars and fades are drawn for: the window's own when the area opens (the
+    // content of the frame before), this frame's content once it is known (EndScrollAreaCore), so a
+    // thumb and a fade follow content that grew or shrank in the same frame.
+    float range[2] = {0.0f, 0.0f};
 };
 
 struct ScrollCore
@@ -451,6 +459,14 @@ void ScrollEndFrame()
     ListCoreEndFrame();
 }
 
+// The pictures kept for the next frame (popup_replay.h) hold texture references: they go when the
+// device objects do, and a picture taken at another scale or in another theme shows nothing true
+// any more.
+void ScrollScaleChanged(float)
+{
+    ReleaseFramePictures();
+}
+
 void ScrollShutdown()
 {
     // The wheel claimed for the next frame goes back to Dear ImGui.
@@ -460,6 +476,7 @@ void ScrollShutdown()
         ReleaseKeyOwners(owners);
     }
     ResetCore(nullptr);
+    ReleaseFramePictures();
     ListCoreShutdown();
 }
 
@@ -511,7 +528,7 @@ BarGeometry Bar(const ImGuiWindow* window, int axis, float thickness, bool other
         bar.track = ImRect(r.Min.x + inset, r.Max.y - inset - thickness, r.Max.x - inset - corner, r.Max.y - inset);
     const float length = std::max(0.0f, bar.track.Max[axis] - bar.track.Min[axis]);
     const float visible = r.Max[axis] - r.Min[axis];
-    const float max = std::max(0.0f, window->ScrollMax[axis]);
+    const float max = std::max(0.0f, open.range[axis]);
     const float content = std::max(1.0f, visible + max);
     const float minimum = std::min(Px(tokens.minThumbLength), length);
     const float thumbLength = std::clamp(length * visible / content, minimum, length);
@@ -534,7 +551,7 @@ void DrawFades(ImDrawList* drawList, const ImGuiWindow* window, const ImRect& cl
     const auto solid = [&](float amount) { return ToU32(WithAlpha(open.surface, open.surface.w * amount)); };
     drawList->PushClipRect(clip.Min, clip.Max, false);
     const float top = strength(window->Scroll.y);
-    const float bottom = strength(window->ScrollMax.y - window->Scroll.y);
+    const float bottom = strength(open.range[kAxisY] - window->Scroll.y);
     if (top > 0.0f)
         FillGradientRect(drawList, r.Min, ImVec2(r.Max.x, r.Min.y + length), solid(top), clear, GradientDir::Vertical);
     if (bottom > 0.0f)
@@ -542,7 +559,7 @@ void DrawFades(ImDrawList* drawList, const ImGuiWindow* window, const ImRect& cl
     if (open.horizontal)
     {
         const float left = strength(window->Scroll.x);
-        const float right = strength(window->ScrollMax.x - window->Scroll.x);
+        const float right = strength(open.range[kAxisX] - window->Scroll.x);
         if (left > 0.0f)
             FillGradientRect(drawList, r.Min, ImVec2(r.Min.x + length, r.Max.y), solid(left), clear,
                              GradientDir::Horizontal);
@@ -561,7 +578,11 @@ void DrawFades(ImDrawList* drawList, const ImGuiWindow* window, const ImRect& cl
 // has stopped changing and outgrows the area by no more than the area's own height (tiles that
 // lose a column get at most twice as tall, so taller content cannot fit at the full width
 // either). A trial that does not fit brings the gutter back in the next frame, and is not repeated
-// until the area's size or the content's height changes, so the two layouts never alternate.
+// until the area's size or the content's height changes, so the two layouts never alternate. A
+// trial that does not fit is laid out but not shown, and neither is the frame in which the
+// content crosses the area's height (laid out with the gutter the content no longer needs, or
+// without the one it needs now): EndScrollAreaCore draws the picture of the frame before in its
+// place, so the content changes its width in one step. A trial that fits is the layout that stays.
 bool KeepsBarGutter(const ImGuiWindow* window, ScrollRecord& record)
 {
     const int frame = GImGui->FrameCount;
@@ -855,10 +876,23 @@ bool BeginScrollAreaCore(ImGuiID id, const ScrollAreaDesc& desc)
     // The gutters (scroll.h): the content keeps clear of the edges the bars run on. The padding
     // lies inside a gutter, so only the rest of it is taken from the content.
     const float gutter = desc.gutter ? std::round(std::max(0.0f, ScrollBarGutter() - padding)) : 0.0f;
+    open.fitHeight = desc.fitHeight;
     if (gutter > 0.0f)
     {
-        if (KeepsBarGutter(window, record))
-            open.reserve[kAxisX] = std::min(gutter, std::max(0.0f, window->WorkRect.GetWidth() - 1.0f));
+        const float room = std::min(gutter, std::max(0.0f, window->WorkRect.GetWidth() - 1.0f));
+        if (desc.gutterAlways)
+        {
+            // In every frame: the content has one width whether or not it scrolls.
+            open.reserve[kAxisX] = room;
+        }
+        else
+        {
+            open.mayTry = true;
+            if (KeepsBarGutter(window, record))
+                open.reserve[kAxisX] = room;
+            else
+                open.trial = record.gutterTrialFrame == g.FrameCount;
+        }
         if (desc.horizontal && window->ScrollMax.x > 0.0f)
             open.reserve[kAxisY] = gutter;
     }
@@ -960,6 +994,8 @@ void RunBars(ImGuiWindow* window, OpenArea& open, ScrollRecord& record, const Fo
     ScrollCore& core = Core();
     const ScrollTokens& tokens = T().scroll;
     const ImGuiIO& io = g.IO;
+    open.range[kAxisX] = std::max(0.0f, window->ScrollMax.x);
+    open.range[kAxisY] = std::max(0.0f, window->ScrollMax.y);
     const bool bars[2] = {open.horizontal && window->ScrollMax.x > 0.0f, window->ScrollMax.y > 0.0f};
     bool anyActive = false;
     for (int axis = kAxisY; axis >= kAxisX; --axis)
@@ -1107,7 +1143,7 @@ void EndScrollAreaCore()
         ReportUsageError("EndScrollAreaCore called for BeginScrollAreaBars; use EndScrollAreaBars");
         return;
     }
-    const OpenArea open = core.open[--core.openDepth];
+    OpenArea open = core.open[--core.openDepth];
     if (window == nullptr || window->ID != open.window)
     {
         ReportUsageError("EndScrollAreaCore called in another window than its BeginScrollAreaCore");
@@ -1120,17 +1156,87 @@ void EndScrollAreaCore()
     ImRect clip = window->Rect();
     if (window->ParentWindow != nullptr)
         clip.ClipWithFull(window->ParentWindow->ClipRect);
-    if (open.edgeFades)
-        DrawFades(drawList, window, clip, open);
-    DrawBars(drawList, window, clip, open);
-    if (open.clipPushed)
-        ImGui::PopClipRect();
+    const int frame = context->FrameCount;
     // The gutters count as content at the far ends: scrolled to its end, the content stops before
     // the bar that runs there.
     if (open.reserve[kAxisY] > 0.0f)
         window->DC.CursorMaxPos.y += open.reserve[kAxisY];
     if (open.horizontal && open.reserve[kAxisX] > 0.0f)
         window->DC.CursorMaxPos.x += open.reserve[kAxisX];
+    // The scroll range of this frame's content, as Dear ImGui works it out when the window begins
+    // again: the bars and fades are drawn for it, so they do not trail the content by a frame.
+    const ImVec2 extent(ImTrunc(window->DC.CursorMaxPos.x - window->DC.CursorStartPos.x),
+                        ImTrunc(window->DC.CursorMaxPos.y - window->DC.CursorStartPos.y));
+    open.range[kAxisX] = std::max(0.0f, extent.x + window->WindowPadding.x * 2.0f - window->InnerRect.GetWidth());
+    open.range[kAxisY] =
+        open.fitHeight ? 0.0f : std::max(0.0f, extent.y + window->WindowPadding.y * 2.0f - window->InnerRect.GetHeight());
+    open.hasBar[kAxisX] = open.horizontal && open.range[kAxisX] > 0.0f;
+    open.hasBar[kAxisY] = open.range[kAxisY] > 0.0f;
+    // Whether the layout of this frame is the one that stays, where the gutter follows the content.
+    // Laid out at the full width with content that scrolls, it is not: the next frame keeps the
+    // gutter, and the bar comes with it, not a frame before it over the content (a trial keeps the
+    // bar the frames around it show). Laid out beside the gutter with content that fits, it is not
+    // either: the next frame tries the full width, unless that is known not to fit.
+    ScrollRecord& record = Record(window);
+    const bool follows = open.mayTry && !open.fitHeight;
+    const bool early = follows && open.reserve[kAxisX] <= 0.0f && open.range[kAxisY] > 0.0f;
+    const GutterLayout next{window->Size, extent.y};
+    const bool late = follows && open.reserve[kAxisX] > 0.0f && open.range[kAxisY] <= 0.0f &&
+                      !(record.gutterNeededKnown && record.gutterNeeded.Same(next));
+    if (early && !open.trial)
+        open.hasBar[kAxisY] = false;
+    // A frame whose layout does not stay is not shown: the picture of the frame before stands in
+    // its place, so the content changes its width one frame later and in one step. A trial is such
+    // a frame only when it does not fit; one that fits is the layout that stays. The picture has to
+    // show the area where it is now, and never stands in twice in a row, so content that crosses
+    // the area's height in every frame is not held back.
+    FramePicture* picture = FindFramePicture(window->ID);
+    const bool same = FramePictureUsable(picture, frame) && picture->pos.x == window->Pos.x &&
+                      picture->pos.y == window->Pos.y && picture->size.x == window->Size.x &&
+                      picture->size.y == window->Size.y && picture->scroll.x == window->Scroll.x &&
+                      picture->scroll.y == window->Scroll.y;
+    const bool replay = (open.trial ? early : early || late) && same;
+    // An area that has just appeared was laid out at the full width, because nothing was known of
+    // its content. Nothing of it was shown before, so where that content scrolls this frame is not
+    // shown either: the area appears in the next one, with its content where it stays.
+    const bool unseen = early && !open.trial && !replay && window->Appearing;
+    if (replay)
+    {
+        HideWindowDrawing(window);
+        picture->snapshot.Replay(window->DrawList, ImVec4(clip.Min.x, clip.Min.y, clip.Max.x, clip.Max.y));
+        picture->frame = frame;  // it is what this frame shows
+        picture->stoodIn = frame;
+    }
+    else if (unseen)
+    {
+        HideWindowDrawing(window);
+        record.hasBar[kAxisX] = false;
+        record.hasBar[kAxisY] = false;
+    }
+    else
+    {
+        if (open.edgeFades)
+            DrawFades(drawList, window, clip, open);
+        DrawBars(drawList, window, clip, open);
+    }
+    if (open.clipPushed)
+        ImGui::PopClipRect();
+    // Every frame that is shown is kept for the next one, which may be one that is not.
+    if (follows && !replay && !unseen)
+    {
+        picture = TakeFramePicture(window->ID, frame);
+        if (picture != nullptr)
+        {
+            picture->frame = picture->snapshot.Capture(window, 0) ? frame : -1;
+            picture->pos = window->Pos;
+            picture->size = window->Size;
+            picture->scroll = window->Scroll;
+        }
+    }
+    else if (!follows && picture != nullptr)
+    {
+        DropFramePicture(picture);
+    }
     ImGui::EndChild();
 }
 
@@ -1248,6 +1354,9 @@ Subsystem ScrollSubsystem()
     subsystem.newFrame = &ScrollNewFrame;
     subsystem.endFrame = &ScrollEndFrame;
     subsystem.shutdown = &ScrollShutdown;
+    subsystem.scaleChanged = &ScrollScaleChanged;
+    subsystem.themeChanged = &ReleaseFramePictures;
+    subsystem.invalidateDeviceObjects = &ReleaseFramePictures;
     return subsystem;
 }
 
