@@ -9,8 +9,8 @@ tokens with an accent color set at run time, SVG icons and images, and scaling f
 windows and overlay menus. Dear ImGui stays unmodified, and Facet widgets mix with stock Dear
 ImGui calls in the same window.
 
-Facet is at version 0.1 and has no tagged release yet: every declared widget is implemented, and
-the public API may still change before 1.0. [CHANGELOG.md](CHANGELOG.md) lists what is in it.
+Facet is at version 0.1.0, its first release: every declared widget is implemented, and the
+public API may still change before 1.0. [CHANGELOG.md](CHANGELOG.md) lists what is in it.
 
 ## Screenshots
 

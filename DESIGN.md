@@ -331,7 +331,17 @@ Scroll core:
 - **Bar gutter.** While an area scrolls, its content ends scroll.barGap before the bar at its
   hovered width (16 from the edge with the starting tokens; the area's padding counts toward it),
   so a card, a row or a trailing button never lies under the bar and the bar reads as its own
-  strip. Content that fits keeps the full width: the gutter comes and goes with the bar.
+  strip. Content that fits keeps the full width: the gutter comes and goes with the bar. Where
+  that would reflow the content of a page that grows and shrinks past the area's height, the
+  area keeps the gutter in every frame (ScrollGutter::Always), so the content has one width.
+- **No frame out of place.** The gutter comes and goes one frame after the content's height
+  crosses the area's, because the content is laid out before its height is known. The frame laid
+  out at the width that does not stay is not shown: the picture of the frame before stands in its
+  place, so the content changes its width once, in one step. The same holds for the frame an area
+  lays out at the full width to see whether reflowing content fits there, when it does not. An
+  area that appears with content that scrolls is shown from its second frame, with the gutter,
+  instead of once at the full width. The thumb and the edge fades are drawn for the content of
+  the frame they are in, so they move with the content and not one frame after it.
 - **Idle bar.** A bar never hides while its area can scroll: scroll.barHideDelay after the last
   scroll, with the pointer elsewhere, it dims to scroll.barRestOpacity of its thumb color. So an
   area always shows that it scrolls and how far, and its gutter never reads as content that is
@@ -424,7 +434,10 @@ Control anatomy (`src/internal/control.h`), the parts every widget family shares
   and keyboard focus. So a column of sliders, toggles, dropdowns and fields starts every control at
   one x, the same x as the controls of settings rows. A widget narrower than the label column plus
   layout.minRowControl, where a settings row stacks, gives its label only its text width and
-  spacing.sm, at most half the widget, so the control keeps room to be operated. A compact control
+  spacing.sm, at most half the widget, so the control keeps room to be operated. Where narrow
+  fields have to line up all the same (a side panel, a popover), the caller keeps the column in
+  every width (PushLabelColumn) and the control takes what is left, never less than one control
+  height. A compact control
   that fits its content (a segmented control, a color well) keeps its label at its text width too,
   because it sits inline among other controls where a column would only open a gap.
 - **Trailing columns** (a slider's value, the number field beside a slider) are shared by the
@@ -675,6 +688,10 @@ Lists:
   boundary hairline, so row hover, selection and pill fills read on any surface.
 - **Search row** of a popup list is a frameless field with a search glyph over a separator
   hairline, so it reads as part of the list, not as a second control.
+- **A filtered popup list keeps its height.** While a filter is set, the list is as tall as its
+  rows without the filter: the search row never moves and never scrolls with the rows, and a list
+  that opened above its field does not move its top with every key. A row found by its detail or
+  its group shows the match in the detail and ranks below the rows found by their label.
 - **Reorderable rows** lead with a grip glyph; the landing place is a fill[2] slot while the rows
   spring aside.
 - **TransferList** move buttons are Secondary buttons with arrow glyphs (right and left, down and up
@@ -773,6 +790,15 @@ Layout:
   widening the row. A field in such a row takes what the other controls leave, so the row ends
   where the rows around it end and a button after the field stays inside; two fields share that
   room equally.
+- **Stacks stand where they belong from their first frame.** A row or column is laid out from the
+  sizes its items have in the frame it is drawn in, so a centered or spaced row does not jump
+  when it appears, changes its content or gets another id; a list or a scroll area inside it
+  moves with it. A field in a row follows the items after it one frame later, and the frame in
+  between shows the picture of the frame before instead of a row that runs past its end. Items
+  of different heights are centered on a row one by one (a break between them), never as one
+  block that shares a top edge.
+- **A title bar's items end before its window buttons** from the frame they appear in, whatever
+  their width was a frame ago, and the title is cut where they begin in that same frame.
 
 Overlays:
 

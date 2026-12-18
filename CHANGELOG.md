@@ -3,9 +3,9 @@
 What changed in Facet, newest first. Versions follow `FACET_VERSION` in
 `include/facet/core/version.h`. Until 1.0 the public API may change between minor versions.
 
-## Unreleased (0.1.0)
+## 0.1.0 (2026-12-18)
 
-The first public state of the library. There is no tagged release yet.
+The first release.
 
 - **Core:** theme tokens with a light and a dark preset, animated theme switches, an accent color
   set at run time, an increased contrast variant, design units with three scale modes, motion
@@ -74,6 +74,44 @@ The first public state of the library. There is no tagged release yet.
   tooltips), and `SetToastGlass` puts the toasts on glass. `ColorWellOptions::inputModel` and
   `inputModelSwitch` (and the same in `ColorPickerOptions`) choose the fields under the picker and
   hide the model menu. `IconButtonOptions::iconSize` sets the glyph size.
+- **Stacks:** a stack is laid out from the sizes its items have in the frame it is drawn in. A
+  stack that is new, has a new id or holds other content than a frame ago stands in its place at
+  once instead of one frame later, so centered and spaced rows need no stable id and no hidden
+  first frame; a child window inside it (a list, a scroll area) moves with it. A field that ends
+  a horizontal stack has its width in its first frame. When the items after a field change, the
+  frame in which the row would run past its end is not shown: the picture of the frame before
+  stands in, and a new row is not drawn for that one frame. The new `StackBreak()` ends a run of
+  items without taking room, so `align = Center` centers items of different heights one by one.
+- **Fixed:** a stack that started with a spacer measured the empty run before it up to the item
+  above the stack, which pushed the centered items off the middle. A row with `align` Center or
+  End placed a run lower by the text line of the run before it.
+- **Scroll areas:** `ScrollAreaOptions::gutter` (`ScrollGutter::WhileScrolling`, `Always`, `None`)
+  says when the strip beside the vertical scrollbar is kept free; `Always` gives the content one
+  width whether or not it scrolls. With the default, the content changes its width in one step
+  when the bar comes or goes: the frame laid out at the width that does not stay is not shown
+  (the picture of the frame before stands in), and neither is a frame laid out at the full width
+  on trial that does not fit. A new area whose content scrolls is first shown with its gutter
+  instead of once at the full width, and the scrollbar and the edge fades follow the content in
+  the frame it changes instead of one frame later.
+- **Title bars:** the caller's items stand in their place in the frame they appear or change
+  their width, instead of one frame later, and the title is cut where they begin in that frame.
+- **Lists:** `DropdownOptions::matchDetailAndGroup` and `MultiDropdownOptions::matchDetailAndGroup`
+  let the filter find items by their detail or group text, ranked below the label matches;
+  `SearchableChecklistOptions::matchDetail` and `TransferListOptions::matchDetail` do the same for
+  the detail. `ComboOptions::searchable` puts the filter field above the rows of `BeginCombo`
+  (read it with `ComboFilterText()`), where the arrows move an active row and Enter or Tab chooses
+  it, `ComboGroupHeader` adds group header rows that count toward the list height, and
+  `ComboOptions::top` draws content of the caller's own above the rows, where it does not scroll.
+- **Changed:** a searchable Dropdown or MultiDropdown keeps the height of its unfiltered rows while
+  a filter is set, so the filter field and the rows no longer move as the user types.
+- **Measuring:** `MeasureButton` and `MeasureKeyCap` return the size a button or a key cap takes
+  in this frame without submitting it, for a layout that needs the size before it draws.
+- **Label column:** between `PushLabelColumn(LabelColumn::Always)` and `PopLabelColumn` a control
+  with a label in front keeps the label column in any width, so narrow fields line up with wide
+  ones.
+- **App frame:** `AppFrameWindowMessage` answers the window messages of a Win32 host in one call:
+  the hit test as the system's codes, a press on the maximize button, the cursor over it and the
+  size limits.
 
 Known limitation: a popup level taller than its room and the multiline text of `TextArea` still
 show Dear ImGui's own scrollbar instead of Facet's overlay scrollbar.

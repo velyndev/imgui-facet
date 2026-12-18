@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Facet is at version 0.1 and has no tagged release yet. Fixes go to the `main` branch.
+The latest release is 0.1.0. Fixes go to the `main` branch and into the next release.
 
 ## Reporting a vulnerability
 
