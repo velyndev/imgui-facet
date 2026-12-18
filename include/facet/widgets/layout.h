@@ -59,16 +59,28 @@ struct StackOptions
 };
 
 // Lays out the items submitted until EndStack in a row or a column with the gap between them.
-// StackSpacer takes the free space, so items after it move to the end; centering and spacers
-// use the item sizes of the last frame, kept under the id. In a horizontal stack every Facet
-// control takes the width of its own content, also inside the control slot of a settings row
-// (which otherwise makes its one control fill the slot): that is how a row holds several
-// controls, a switch beside a color well beside a button for more options. A field among them (a
-// dropdown, a slider) takes what the others leave of the row, and several fields share it.
+// StackSpacer takes the free space, so items after it move to the end. The stack is laid out
+// from the sizes its items have in this frame: new or changed content stands in its place in the
+// frame it appears in, not one frame later. In a horizontal stack every Facet control takes the
+// width of its own content, also inside the control slot of a settings row (which otherwise makes
+// its one control fill the slot): that is how a row holds several controls, a switch beside a
+// color well beside a button for more options. A field among them (a dropdown, a slider) takes
+// what the others leave of the row, and several fields share it.
+//
+// `align` places runs, not single items: the items between two spacers or breaks are one run, on
+// one line (a row) or under one another (a column), and the run as a whole sits at the start,
+// center or end of the stack's cross size. A row with align Center and no spacer or break
+// therefore puts items of different heights on one top edge; StackBreak between them centers
+// each on its own.
 // EndStack is always called; the stack is the last item after it.
 void BeginStack(const char* id, const StackOptions& options = {});
 // Flexible space inside a stack; several spacers share the free space equally.
 void StackSpacer();
+// Ends the run of items before it without taking any room: the items after it follow one gap on
+// and are a run of their own, which `align` places by itself. For a row of items of different
+// heights that are each centered on the row (an avatar, a dropdown, two lines of text, buttons):
+// BeginStack with align Center, and a StackBreak between the items. (since 0.1)
+void StackBreak();
 void EndStack();
 
 class [[nodiscard]] StackScope

@@ -25,6 +25,7 @@ after true. Every pair has a scope class with the same rule.
 ```cpp
 void BeginStack(const char* id, const StackOptions& options = {});
 void StackSpacer();
+void StackBreak();
 void EndStack();
 class StackScope;
 ```
@@ -44,29 +45,51 @@ any item works inside, stock or Facet:
   number field, a progress bar: what would fill the available width on a line of its own) takes
   what the other items leave of the row, up to the stack's `width` or the right edge of the layout,
   so an item after it stays in the row; several fields share that room equally, and none gets less
-  than half of `layout.minRowControl`. The share comes from the sizes of the last frame. Items
-  stand on one line from its top, with text on the line's text baseline; items of different
-  heights (a switch beside a knob) are centered on one another with `align = Center` and a
-  `StackSpacer()` between them. The layout type holds for everything inside,
-  so content that puts several items one under the other (a settings row, a card) goes into a
-  vertical stack nested in the row.
+  than half of `layout.minRowControl`. A field starts where the items before it end in this frame
+  and leaves the room that the items after it took in the last frame. A field that ends its row
+  needs nothing from the last frame and has its width in its first frame. When the items after a
+  field change their size, the field has the room of the frame before for one frame, and the row
+  would run past its end or stop short of it. That frame is not shown: the picture of the frame
+  before stands in its place, so the change appears one frame later and in one step. A row that
+  has no picture yet (it is new, or holds another number of fields than a frame ago) is not drawn
+  in that one frame and appears complete in the next.
+  Items stand on one line from its top, with text on the line's text baseline; items of different
+  heights (a switch beside a knob, an avatar beside two lines of text) are centered on one another
+  with `align = Center` and a `StackBreak()` between them. The layout type holds for everything
+  inside, so content that puts several items one under the other (a settings row, a card) goes
+  into a vertical stack nested in the row.
 - `gap`: `Gap::None` 0, `Tight` `spacing.xs`, `Item` `spacing.sm` (the window's own item spacing),
   `Loose` `spacing.lg`, `Section` `spacing.xxl`. The gap is also the item spacing of stock content
   nested inside an item of the stack, until a nested stack sets its own.
 - `StackSpacer()` splits the items into runs. With a set length on the main axis (`width` of a
   horizontal stack, `height` of a vertical one) every spacer takes an equal share of the free space,
   so the items after the last spacer end at the stack's end; with no set length a spacer only
-  separates runs. Up to 16 runs are measured; further spacers join their items to the last run.
-- `align` places each run on the cross axis, from its size in the last frame: Start, Center or End
-  of the stack's cross size (the width of a vertical stack; a set `height`, else the tallest run, of
-  a horizontal one). The items inside one run share the run's start; to center controls of different
-  heights on one line, put a spacer between them (with no set width it takes no room). In a vertical
-  stack, `Stretch` also pushes the stack width as the item width, so fields and buttons fill it; in
-  a horizontal stack it is Start.
-- The run sizes of the last frame are kept under the id, so the first frame places runs at the start.
+  separates runs. Up to 16 runs are measured; further spacers and breaks join their items to the
+  last run.
+- `StackBreak()` ends the run before it and starts the next one gap on, without taking any room,
+  whatever the stack's length. It is there for `align`.
+- `align` places runs, not single items: Start, Center or End of the stack's cross size (the width
+  of a vertical stack; a set `height`, else the tallest run, of a horizontal one). The items
+  between two spacers or breaks are one run and share the run's start, so a row with
+  `align = Center` and nothing between its items puts items of different heights on one top edge.
+  To center each item on the row, put a `StackBreak()` between them. A centered or end-aligned row
+  places each run by its own height: the text line of the run before it does not push its items
+  down. In a vertical stack, `Stretch` also pushes the stack width as the item width, so fields
+  and buttons fill it; in a horizontal stack it is Start.
+- The layout comes from the sizes of this frame. The runs are first placed where the sizes of the
+  last frame (kept under the id) put them; `EndStack` then works the layout out again from what
+  the items measured in this frame and moves what each run drew to its place. A stack that is new,
+  has a new id or holds other content than a frame ago is therefore drawn where it belongs in that
+  same frame: centered and spaced rows do not jump, and need no stable id and no hidden first
+  frame. A child window begun inside a run (a scroll area, a list) moves with it, with all it
+  drew. Two limits: what the items of a moved run report in that one frame (`GetItemRect*`,
+  hover) is still their first placement, and a run that leaves a channel split of the draw list
+  open (`ImDrawList::ChannelsSplit` without its merge before the run ends) cannot be moved. In a
+  new stack such a run is not drawn in the first frame and appears in its place in the next; in a
+  stack that was shown before it takes its new place one frame later.
 - The stack is one group, the last item after `EndStack`, as large as its set lengths or its items.
-  Stacks nest in each other and in every other container. `StackSpacer` outside a stack, or inside a
-  container nested in one, is reported as a usage error and ignored.
+  Stacks nest in each other and in every other container. `StackSpacer` or `StackBreak` outside a
+  stack, or inside a container nested in one, is reported as a usage error and ignored.
 
 Status: ready.
 
@@ -455,6 +478,31 @@ facet::Toggle("##on", &talk);
 facet::KeybindCapture("##key", &talkKey, {.width = 160.0f});  // without a width it takes the rest
 facet::EndStack();
 facet::EndSettingsRow();
+```
+
+A row of buttons centered in its width, and a row whose items differ in height, each centered on
+the row. Both are laid out from the sizes of the frame they are drawn in, so a row whose labels
+change (or one row per entry of a list, each under its own id) stands in its place at once:
+
+```cpp
+facet::BeginStack("actions", {.orientation = facet::Orientation::Horizontal, .width = facet::kFill});
+facet::StackSpacer();
+if (facet::Button(canRetry ? "Try again" : "Close"))
+    Dismiss();
+facet::Button("Details");
+facet::StackSpacer();
+facet::EndStack();
+
+facet::BeginStack("account", {.orientation = facet::Orientation::Horizontal, .align = facet::LayoutAlign::Center});
+facet::Avatar(account.name, account.picture, {.diameter = 40.0f});
+facet::StackBreak();                                         // each run is centered on the row by itself
+facet::BeginStack("##text", {.gap = facet::Gap::None});      // two lines of text, one item of the row
+facet::Text(facet::TextStyle::Body, "%s", account.name);
+facet::Text(facet::TextStyle::Footnote, "%s", account.detail);
+facet::EndStack();
+facet::StackBreak();
+facet::Button("Sign in", {.size = facet::ControlSize::Small});
+facet::EndStack();
 ```
 
 A split view whose ratio the app keeps (and saves) itself:

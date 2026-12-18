@@ -125,6 +125,8 @@ struct LayoutState
     int stackGap = 2;
     float columnTops[2] = {};       // bottom of the first and top of the second item of the column
     int otherPresses = 0;           // the buttons of the size row and the column
+    int centeredLabel = 0;          // which label the first button of the centered row shows
+    float centeredGaps[2] = {};     // the room left and right of the centered buttons
     // Grid
     int gridColumns = 0;
     float gridCellX[kGridCells] = {};
@@ -388,8 +390,10 @@ void Stacks(facet::demo::PageCtx& ctx, LayoutState& s)
 {
     SectionHeader("Stack");
     Paragraph("Items in a row or a column with a gap token. In the first row a spacer takes the free "
-              "space, so the last button sits at the end; the second row centers controls of three "
-              "sizes on one line.");
+              "space, so the last button sits at the end. The second row stands between two spacers: "
+              "its first button changes its label on every press, and the row is centered again in "
+              "that same frame. The third row centers controls of three sizes on one line, with a "
+              "break between them.");
     facet::BeginStack("actions", {.orientation = facet::Orientation::Horizontal, .width = facet::kFill});
     if (facet::Button("Back"))
         ++s.stackPresses[0];
@@ -407,6 +411,22 @@ void Stacks(facet::demo::PageCtx& ctx, LayoutState& s)
     s.actionsRight = ImGui::GetItemRectMax().x;
     Note("Presses: back %d, next %d, apply %d.", s.stackPresses[0], s.stackPresses[1], s.stackPresses[2]);
 
+    static const char* const kCenteredLabels[] = {"Change this label###change", "Short###change",
+                                                  "A label that is a good deal longer###change"};
+    facet::BeginStack("centered", {.orientation = facet::Orientation::Horizontal, .width = facet::kFill});
+    facet::StackSpacer();
+    if (facet::Button(kCenteredLabels[s.centeredLabel % 3]))
+        ++s.centeredLabel;
+    ctx.Probe("layout.stack.change");
+    const float centeredLeft = ImGui::GetItemRectMin().x;
+    if (facet::Button("Beside it"))
+        ++s.otherPresses;
+    const float centeredRight = ImGui::GetItemRectMax().x;
+    facet::StackSpacer();
+    facet::EndStack();
+    s.centeredGaps[0] = centeredLeft - ImGui::GetItemRectMin().x;
+    s.centeredGaps[1] = ImGui::GetItemRectMax().x - centeredRight;
+
     const facet::LayoutAlign aligns[] = {facet::LayoutAlign::Start, facet::LayoutAlign::Center, facet::LayoutAlign::End};
     facet::BeginSettingsRow("Alignment");
     facet::SegmentedControl("##value", &s.stackAlign, kAligns);
@@ -416,11 +436,11 @@ void Stacks(facet::demo::PageCtx& ctx, LayoutState& s)
     if (facet::Button("Small", {.size = facet::ControlSize::Small}))
         ++s.otherPresses;
     s.sizeCenters[0] = (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f;
-    facet::StackSpacer();
+    facet::StackBreak();
     if (facet::Button("Regular"))
         ++s.otherPresses;
     s.sizeCenters[1] = (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f;
-    facet::StackSpacer();
+    facet::StackBreak();
     if (facet::Button("Large", {.size = facet::ControlSize::Large}))
         ++s.otherPresses;
     s.sizeCenters[2] = (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f;
@@ -818,6 +838,7 @@ FACET_DEMO_SELFTEST("layout")
         for (int& presses : s.stackPresses)
             presses = 0;
         s.otherPresses = 0;
+        s.centeredLabel = 0;
         s.stackAlign = 1;
         s.stackGap = 2;
         s.gridColumns = 0;
@@ -924,6 +945,16 @@ FACET_DEMO_SELFTEST("layout")
     test.Expect("each button of the stack works by mouse and keyboard", [] {
         const LayoutState& s = State();
         return s.stackPresses[0] == 1 && s.stackPresses[1] == 1 && s.stackPresses[2] == 2;
+    });
+    test.Expect("the row between two spacers is centered", [] {
+        const LayoutState& s = State();
+        return s.centeredGaps[0] > 1.0f && std::fabs(s.centeredGaps[0] - s.centeredGaps[1]) <= 1.0f;
+    });
+    test.Click("layout.stack.change");
+    test.Wait(2);
+    test.Expect("with another label the row is centered again", [] {
+        const LayoutState& s = State();
+        return s.centeredLabel == 1 && s.centeredGaps[0] > 1.0f && std::fabs(s.centeredGaps[0] - s.centeredGaps[1]) <= 1.0f;
     });
     test.Do([] { State().stackAlign = 1; });
     test.Wait(3);

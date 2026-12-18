@@ -813,6 +813,289 @@ TEST_CASE("The fields of a row share what its other controls leave, and the row 
     CHECK(std::fabs(session.ItemRect("rest").Max.x - slot.Max.x) <= 2.0f);
 }
 
+// --- Stacks, frame by frame ---------------------------------------------------------------------
+//
+// A stack places its runs from the sizes of this frame, so the frames right after a change draw
+// the settled picture: Session::FirstUnsettledFrame is -1.
+
+namespace
+{
+
+// Stacks whose layout depends on the sizes of their items: buttons centered between two spacers,
+// a centered row with a set height, items of different heights centered one by one, a centered
+// column, and a button after them, which moves when a stack reports another size.
+struct StackSamples
+{
+    bool show = false;
+    int generation = 0;      // pushed as an id: another number is another set of stacks
+    const char* first = "Back";
+    int buttons = 2;
+    float width = 500.0f;    // of the stacks with a set width, in pixels at scale 1
+
+    void Ui(facet::test::Session& session)
+    {
+        if (!show)
+            return;
+        ImGui::PushID(generation);
+        facet::BeginStack("centered", {.orientation = facet::Orientation::Horizontal, .width = width});
+        facet::StackSpacer();
+        facet::Button(first);
+        session.Track("first");
+        for (int i = 1; i < buttons; ++i)
+        {
+            ImGui::PushID(i);
+            facet::Button("Next");
+            ImGui::PopID();
+        }
+        session.Track("last");
+        facet::StackSpacer();
+        facet::EndStack();
+        session.Track("centered");
+
+        facet::BeginStack("tall", {.orientation = facet::Orientation::Horizontal, .align = facet::LayoutAlign::Center,
+                                   .height = 80.0f});
+        facet::Button("In the middle");
+        session.Track("middle");
+        facet::EndStack();
+        session.Track("tall");
+
+        facet::BeginStack("mixed", {.orientation = facet::Orientation::Horizontal, .align = facet::LayoutAlign::Center});
+        facet::Button("Large", {.size = facet::ControlSize::Large});
+        session.Track("large");
+        facet::StackBreak();
+        facet::Button("Small", {.size = facet::ControlSize::Small});
+        session.Track("small");
+        facet::StackBreak();
+        facet::Text(facet::TextStyle::Body, "Text");
+        session.Track("text");
+        facet::EndStack();
+
+        facet::BeginStack("column", {.align = facet::LayoutAlign::Center, .width = width});
+        facet::Button("Wide button in a column");
+        facet::StackBreak();
+        facet::Button("Short");
+        session.Track("short");
+        facet::EndStack();
+        session.Track("column");
+
+        facet::Button("After the stacks");
+        ImGui::PopID();
+    }
+};
+
+} // namespace
+
+TEST_CASE("A stack stands in its place in its first frame, under a new id and after its content changes")
+{
+    ReducedMotion motion;
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    StackSamples ui;
+    session.SetUi([&] { ui.Ui(session); });
+    session.Frames(2);
+
+    // New: the first frame is the settled one.
+    ui.show = true;
+    CHECK(session.FirstUnsettledFrame() == -1);
+    // The layout it settled in: the buttons in the middle of the stack, the row's button in the
+    // middle of its height, every item of the mixed row centered on the row, the column's items
+    // centered across it.
+    const ImRect centered = session.ItemRect("centered");
+    const float left = session.ItemRect("first").Min.x - centered.Min.x;
+    const float right = centered.Max.x - session.ItemRect("last").Max.x;
+    CHECK(std::fabs(left - right) <= 1.0f);
+    CHECK(left > 100.0f);
+    CHECK(std::fabs(session.ItemRect("middle").GetCenter().y - session.ItemRect("tall").GetCenter().y) <= 1.0f);
+    const float row = session.ItemRect("large").GetCenter().y;
+    CHECK(std::fabs(session.ItemRect("small").GetCenter().y - row) <= 1.0f);
+    CHECK(std::fabs(session.ItemRect("text").GetCenter().y - row) <= 1.0f);
+    CHECK(std::fabs(session.ItemRect("short").GetCenter().x - session.ItemRect("column").GetCenter().x) <= 1.0f);
+    // A break takes no room: the items of the mixed row stand one gap apart.
+    const float gap = facet::Px(facet::T().spacing.sm);
+    CHECK(std::fabs(session.ItemRect("small").Min.x - (session.ItemRect("large").Max.x + gap)) <= 1.0f);
+
+    // Under a new id nothing is known about the stacks either.
+    ui.generation = 1;
+    CHECK(session.FirstUnsettledFrame() == -1);
+
+    // Another label, another number of buttons: the runs have other sizes than a frame ago.
+    ui.first = "A much longer label than before";
+    CHECK(session.FirstUnsettledFrame() == -1);
+    ui.buttons = 4;
+    CHECK(session.FirstUnsettledFrame() == -1);
+    ui.buttons = 1;
+    ui.first = "Ok";
+    CHECK(session.FirstUnsettledFrame() == -1);
+
+    // Another width: the spacers take another share.
+    ui.width = 320.0f;
+    CHECK(session.FirstUnsettledFrame() == -1);
+    ui.width = 640.0f;
+    CHECK(session.FirstUnsettledFrame() == -1);
+}
+
+TEST_CASE("A field that ends its row is right in the first frame; a row that came out wrong is not drawn in it")
+{
+    ReducedMotion motion;
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    static const char* const kChoices[] = {"First", "Second", "Third"};
+    bool show = false;
+    bool on = true;
+    int choice = 0;
+    std::string text = "Placeholder account name";
+    const char* label = "Name";
+    const char* trailing = "More";
+    session.SetUi([&] {
+        if (!show)
+            return;
+        // The field comes last: its width needs nothing from the frame before.
+        facet::BeginStack("last", {.orientation = facet::Orientation::Horizontal, .align = facet::LayoutAlign::Center});
+        facet::Button(label);
+        facet::TextField("##name", &text);
+        session.Track("field");
+        facet::EndStack();
+        session.Track("last");
+
+        // A button follows the field: what it takes is known from the frame before only.
+        facet::BeginStack("followed", {.orientation = facet::Orientation::Horizontal});
+        facet::Toggle("##on", &on);
+        facet::Dropdown("##choice", &choice, kChoices);
+        facet::Button(trailing);
+        session.Track("more");
+        facet::EndStack();
+        session.Track("followed");
+    });
+    session.Frames(2);
+
+    show = true;
+    session.Frame();
+    const ImRect lastRow = session.ItemRect("last");
+    const std::uint64_t lastRowFirst = session.FrameHash(lastRow);
+    const ImRect followedRow = session.ItemRect("followed");
+    // First frame: the row that ends with its field is drawn, to the end of the row; the other
+    // row shows nothing.
+    CHECK(session.DrawnVertices(lastRow) > 0);
+    CHECK(std::fabs(session.ItemRect("field").Max.x - lastRow.Max.x) <= 1.0f);
+    CHECK(session.DrawnVertices(ImRect(followedRow.Min, ImVec2(4000.0f, followedRow.Max.y))) == 0);
+    // From the second frame on both stand complete, and nothing moves any more.
+    CHECK(session.FirstUnsettledFrame() == -1);
+    CHECK(session.DrawnVertices(session.ItemRect("followed")) > 0);
+    CHECK(std::fabs(session.ItemRect("more").Max.x - session.ItemRect("followed").Max.x) <= 1.0f);
+    // The first row drew the same in its first frame as it does settled.
+    CHECK(session.FrameHash(session.ItemRect("last")) == lastRowFirst);
+
+    // What stands before a field changes: the field follows in the same frame.
+    label = "A longer label in front of the field";
+    CHECK(session.FirstUnsettledFrame() == -1);
+    label = "Id";
+    CHECK(session.FirstUnsettledFrame() == -1);
+
+    // What stands after a field changes: the field took the room of the frame before, so that
+    // frame is not shown. The picture of the frame before stands in its place, and the next frame
+    // is the settled one.
+    for (const char* next : {"A longer label after the field", "Go"})
+    {
+        CAPTURE(std::string(next));
+        const std::uint64_t before = session.FrameHash();
+        trailing = next;
+        session.Frame();
+        CHECK(session.FrameHash() == before);
+        CHECK(session.FirstUnsettledFrame() == -1);
+        CHECK(session.FrameHash() != before);
+        CHECK(std::fabs(session.ItemRect("more").Max.x - session.ItemRect("followed").Max.x) <= 1.0f);
+    }
+}
+
+TEST_CASE("A run with a child window stands in its place in the frame the stack appears or changes")
+{
+    ReducedMotion motion;
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    bool show = false;
+    const char* label = "Before";
+    session.SetUi([&] {
+        if (!show)
+            return;
+        // The child window is drawn where the sizes of the last frame put its run; the stack moves
+        // what it drew, with the run, to where the sizes of this frame put it.
+        facet::BeginStack("row", {.orientation = facet::Orientation::Horizontal, .align = facet::LayoutAlign::Center,
+                                  .width = 500.0f});
+        facet::Button(label);
+        facet::StackSpacer();
+        ImGui::BeginChild("box", ImVec2(120.0f, 60.0f));
+        ImGui::Button("Inside", ImVec2(100.0f, 30.0f));
+        ImGui::BeginChild("nested", ImVec2(100.0f, 20.0f));
+        ImGui::TextUnformatted("Nested");
+        ImGui::EndChild();
+        ImGui::EndChild();
+        session.Track("box");
+        facet::EndStack();
+        session.Track("row");
+    });
+    session.Frames(2);
+
+    // New: the first frame is the settled one, the box at the end of the row.
+    show = true;
+    CHECK(session.FirstUnsettledFrame() == -1);
+    const ImRect row = session.ItemRect("row");
+    CHECK(std::fabs(session.ItemRect("box").Max.x - row.Max.x) <= 1.0f);
+    CHECK(session.DrawnVertices(session.ItemRect("box")) > 0);
+
+    // What stands before the box changes its size: again no frame differs from the settled one.
+    label = "A longer label before the box";
+    CHECK(session.FirstUnsettledFrame() == -1);
+    label = "Ok";
+    CHECK(session.FirstUnsettledFrame() == -1);
+}
+
+TEST_CASE("A new stack does not draw a run it cannot move before the run is placed")
+{
+    ReducedMotion motion;
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    bool show = false;
+    const char* label = "Before";
+    session.SetUi([&] {
+        if (!show)
+            return;
+        // A run that leaves a channel split of the draw list open cannot be moved after it is drawn.
+        facet::BeginStack("row", {.orientation = facet::Orientation::Horizontal, .width = 500.0f});
+        facet::Button(label);
+        facet::StackSpacer();
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        drawList->ChannelsSplit(2);
+        drawList->ChannelsSetCurrent(1);
+        ImGui::Button("Late", ImVec2(100.0f, 30.0f));
+        session.Track("late");
+        facet::EndStack();
+        drawList->ChannelsMerge();
+        session.Track("row");
+    });
+    session.Frames(2);
+
+    // New: the button was laid out right after the first one, where it does not stay. It is not
+    // drawn there; the first button, which could be placed, is.
+    show = true;
+    session.Frame();
+    const ImRect row = session.ItemRect("row");
+    const ImRect misplaced = session.ItemRect("late");
+    CHECK(misplaced.Max.x < row.Max.x - 100.0f);
+    CHECK(session.DrawnVertices(misplaced) == 0);
+    CHECK(session.DrawnVertices(row) > 0);
+    // From the next frame on it stands at the end of the row, drawn, and nothing moves.
+    CHECK(session.FirstUnsettledFrame() == -1);
+    CHECK(std::fabs(session.ItemRect("late").Max.x - row.Max.x) <= 1.0f);
+    CHECK(session.DrawnVertices(session.ItemRect("late")) > 0);
+
+    // The stack is on screen now. What stands before the button changes: the button stays drawn,
+    // at its place of the frame before for that one frame.
+    label = "A longer label before it";
+    session.Frame();
+    CHECK(session.DrawnVertices(session.ItemRect("late")) > 0);
+    CHECK(session.FirstUnsettledFrame() == -1);
+}
+
 TEST_CASE("Stacks nest, leave every stack balanced and report a stray spacer")
 {
     facet::test::Session session;

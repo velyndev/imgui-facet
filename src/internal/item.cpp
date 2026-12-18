@@ -236,12 +236,12 @@ int IgnoredItemWidths(const ImGuiWindow* window)
     return row.window == window->ID ? row.ignoredWidths : 0;
 }
 
-// Whether a widget whose default width is `defaultWidth` takes the fill width of the row it stands
-// in: a field (it would fill the available width) that is a direct item of the row.
+// Whether a widget whose default width is `defaultWidth` shares the row it stands in: a field (it
+// would fill the available width) that is a direct item of the row.
 bool FillsItemRow(const ImGuiWindow* window, float defaultWidth)
 {
     const ItemRowState& row = ItemRow();
-    if (defaultWidth != -FLT_MIN || row.fillWidth <= 0.0f || row.window != window->ID || row.scope == nullptr)
+    if (defaultWidth != -FLT_MIN || !row.shares || row.window != window->ID || row.scope == nullptr)
         return false;
     const char* innermost = InnermostScope();
     return innermost != nullptr && std::strcmp(innermost, row.scope) == 0;
@@ -249,8 +249,7 @@ bool FillsItemRow(const ImGuiWindow* window, float defaultWidth)
 
 } // namespace
 
-ItemRowState BeginItemRow(
-const char* scope, float fillWidth)
+ItemRowState BeginItemRow(const char* scope, const ItemRowShare& share)
 {
     ItemRowState& row = ItemRow();
     const ItemRowState previous = row;
@@ -259,7 +258,8 @@ const char* scope, float fillWidth)
     row.window = window != nullptr ? window->ID : 0;
     row.ignoredWidths = window != nullptr ? window->DC.ItemWidthStack.Size : 0;
     row.scope = scope;
-    row.fillWidth = fillWidth;
+    row.shares = true;
+    row.share = share;
     return previous;
 }
 
@@ -267,7 +267,7 @@ ItemRowState PauseItemRow()
 {
     ItemRowState& row = ItemRow();
     const ItemRowState previous = row;
-    row.fillWidth = 0.0f;
+    row.shares = false;
     return previous;
 }
 
@@ -308,9 +308,18 @@ float ResolveItemWidth(float optionsWidth, const NextItemData& next, float defau
         width = fromPixels(window->DC.ItemWidth);
     else if (FillsItemRow(window, defaultWidth))
     {
-        // A field that stands directly in a row of items takes its share of the row.
+        // A field that stands directly in a row of items takes its share of what is left of the
+        // row from here, less what stood after it in the last frame that was no field.
         ItemRowState& row = ItemRow();
-        width = std::max(1.0f, ImTrunc(row.fillWidth));
+        const ItemRowShare& share = row.share;
+        const int index = std::min(row.fills, kItemRowFields - 1);
+        const bool known = share.fields > row.fills;
+        const float after = known ? share.after[index] : 0.0f;
+        const int still = known ? share.fields - row.fills : 1;
+        const float start = window->DC.CursorPos.x;
+        width = std::max(1.0f, std::max(share.minFill, ImTrunc((share.lineEnd - start - after) / static_cast<float>(still))));
+        row.fieldEnd[index] = start + width;
+        row.fieldWidth[index] = width;
         ++row.fills;
         row.fillTotal += width;
         return width;

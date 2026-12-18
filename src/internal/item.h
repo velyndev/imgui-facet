@@ -209,25 +209,40 @@ float ResolveItemWidth(float optionsWidth, const NextItemData& next, float defau
 //     settings row pushes its width so that one control fills it. Widths pushed inside the row
 //     apply as usual, and so do a widget's own width and ImGui::SetNextItemWidth.
 //   - A widget that would take the whole available width (a field, whose default width is kFill)
-//     takes `fillWidth` pixels instead while it is a direct item of the row, so that the fields of
-//     a row share the room its other items leave. The row counts them and what they took, and the
-//     place works the share out for the next frame.
+//     shares the row with the other fields while it is a direct item of the row. Its width is what
+//     is left of the row from where it starts (this frame's place, so a change in what stands
+//     before it shows at once), less what stood after it in the row's last frame that was no
+//     field, divided by the fields still to come. A row that was not measured yet knows nothing
+//     behind its first field, which then takes the rest of the row. No field is narrower than
+//     `minFill`. The row records where each field ended, so the place can work out what stands
+//     after each for the next frame.
 // BeginItemRow starts a row in the current window and returns the state it replaces. `scope` is
 // the name of the place's scope (scope_stack.h): only while it is the innermost open scope is a
 // widget a direct item of the row, so a field inside a card that stands in the row fills the card.
-// PauseItemRow is for a column nested in a row (a vertical stack): no fill width while it lasts.
+// PauseItemRow is for a column nested in a row (a vertical stack): its fields fill its own width.
 // RestoreItemRow puts a returned state back and returns the one that was current, with its counts.
 // ResetItemRows drops every row (EndFrame, for a place that was left open).
+inline constexpr int kItemRowFields = 8;  // fields a row tells apart; further ones count as the last
+struct ItemRowShare
+{
+    float lineEnd = 0.0f;                  // screen x where the row ends
+    float minFill = 0.0f;                  // pixels; no field is narrower
+    int fields = -1;                       // fields the row held in its last frame; -1: not measured
+    float after[kItemRowFields] = {};      // per field: pixels after it that were no field (items, gaps)
+};
 struct ItemRowState
 {
     ImGuiID window = 0;
     int ignoredWidths = 0;        // this many widths at the bottom of the window's stack do not apply
-    const char* scope = nullptr;  // the scope whose direct items take fillWidth
-    float fillWidth = 0.0f;       // pixels; 0: fields fill the available width as anywhere else
-    int fills = 0;                // widgets that took fillWidth so far
+    const char* scope = nullptr;  // the scope whose direct items share the row
+    bool shares = false;          // false: fields fill the available width as anywhere else
+    ItemRowShare share;
+    int fills = 0;                // fields submitted so far in this frame
     float fillTotal = 0.0f;       // pixels they took together
+    float fieldEnd[kItemRowFields] = {};    // per field of this frame: the screen x where it ended
+    float fieldWidth[kItemRowFields] = {};  // and its width
 };
-ItemRowState BeginItemRow(const char* scope, float fillWidth);
+ItemRowState BeginItemRow(const char* scope, const ItemRowShare& share);
 ItemRowState PauseItemRow();
 ItemRowState RestoreItemRow(const ItemRowState& previous);
 void ResetItemRows();
