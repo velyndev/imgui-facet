@@ -57,6 +57,7 @@ struct DropdownOptions
     bool mixed = false;                // the field shows Strings::mixed until a choice is made
     const char* error = nullptr;
     const char* helpText = nullptr;
+    bool matchDetailAndGroup = false;  // searchable: the filter also matches detail and group text, ranked below the labels (since 0.1)
 };
 
 // A field that opens a list of `items` below it, or above it when there is no room below.
@@ -75,6 +76,14 @@ struct DropdownOptions
 // field shows the error glyph at its end, so the failure is visible without opening the list. The
 // field keeps its value and stays usable in both states. `error` stays the caller's validation
 // message under the field; it says that the chosen value is wrong, not that the items failed.
+//
+// The filter of a searchable list matches the visible part of the labels. While it is set, the
+// list keeps the height of its rows without the filter, so typing never moves the filter field or
+// the rows (a list above its field would otherwise move its top with every key). With
+// matchDetailAndGroup it also keeps an item whose label does not match when its detail or its
+// group text does (an account found by the login shown as its detail, or every account of a
+// group found by the group name). Such items come after the label matches of their group, so each
+// item stays under its header, and the row highlights the match in its detail when that matched.
 bool Dropdown(const char* label, int* index, std::span<const ChoiceItem> items,
               const DropdownOptions& options = {});
 bool Dropdown(const char* label, int* index, std::span<const char* const> items,
@@ -106,6 +115,7 @@ struct MultiDropdownOptions
     bool readOnly = false;
     const char* error = nullptr;
     const char* helpText = nullptr;
+    bool matchDetailAndGroup = false;  // searchable: the filter also matches detail and group text, as for Dropdown (since 0.1)
 };
 
 // A field whose list has a check mark per item and stays open while items are toggled.
@@ -120,6 +130,11 @@ bool MultiDropdown(const char* label, std::span<bool> checked, std::span<const c
 
 // --- Combo with caller-drawn rows --------------------------------------------------------------
 
+// Draws content of the caller's into the open list of a combo (ComboOptions::top). Called during
+// BeginCombo, only while the list is open, with the cursor where the content starts and the
+// available width that of the list. (since 0.1)
+using ComboContent = void (*)(void* user);
+
 struct ComboOptions
 {
     Icon icon;                         // shown in the field before the preview text
@@ -129,15 +144,51 @@ struct ComboOptions
     bool readOnly = false;             // the field does not open
     const char* error = nullptr;
     const char* helpText = nullptr;
+    bool searchable = false;           // a filter field above the rows that does not scroll; read with ComboFilterText (since 0.1)
+    ComboContent top = nullptr;        // draws the caller's own content above the rows, where it does not scroll (since 0.1)
+    void* topUser = nullptr;           // handed to `top` (since 0.1)
 };
 
 // The field of a combo whose rows the caller submits, for rows a ChoiceItem cannot describe.
 // `preview` is the field text (read during the call; null shows Strings::select). Opens with
 // the keys of Dropdown. Returns true while the list is open: submit rows with ComboItem (or
-// any widget), then call EndCombo. Returns false while closed; call EndCombo only after true.
-// Default width: the available width. The open state and scroll position are kept under the id.
+// any widget) and ComboGroupHeader, then call EndCombo. Returns false while closed; call EndCombo
+// only after true. Default width: the available width. The open state and scroll position are
+// kept under the id. The list is as tall as the ComboItem and ComboGroupHeader rows submitted while
+// it was last open, at most maxVisibleRows; other widgets submitted as rows scroll with them but do
+// not count toward the height.
+//
+// With `searchable` the list has the filter field of a searchable Dropdown above its rows. The
+// field takes the keyboard when the list opens and starts empty each time; the caller reads the
+// text with ComboFilterText and submits only the rows that match. While the field has the
+// keyboard, typing goes to it and the list keys go to the rows: Up and Down, Page Up and Page Down
+// move the active row (drawn with the hover fill; it starts on the selected row, and on the first
+// row after each change of the text), skipping disabled rows and group headers; Enter or Tab
+// chooses it; Escape closes the list. The pointer moving over a row makes it the active row. The
+// list keeps the height of its unfiltered rows while it is open, so typing never moves the field
+// or the rows; with no ComboItem left it shows Strings::noResults.
+//
+// With `top`, BeginCombo calls it while the list is open, after the filter field and before the
+// rows. What it submits (a search field of the caller's own, a row of filter chips, a button)
+// stands above the rows in the list and does not scroll with them; its items take the keyboard
+// focus like any other. The list is as tall as that content and the rows together, with the
+// content's height of the frame before, as Dear ImGui sizes every window: content that keeps its
+// height while the list is open never moves the rows.
 [[nodiscard]] bool BeginCombo(const char* label, const char* preview, const ComboOptions& options = {});
 void EndCombo();
+
+// The text of the filter field of the innermost open combo (ComboOptions::searchable): "" while
+// it is empty, without a filter field, and outside BeginCombo and EndCombo. Valid until EndCombo.
+// ComboItem highlights the characters of the text that its label (else its detail) matches with
+// Facet's fuzzy matcher, whatever matching the caller uses. (since 0.1)
+const char* ComboFilterText();
+
+// A group header row of the open combo list: `group` (read during the call; null for an empty
+// header) in the look of the group headers of Dropdown. It takes one row of the list height like
+// a ComboItem, but it is not an item: it has no hover, cannot be clicked or chosen, and the
+// keyboard skips it.
+// Only between BeginCombo and EndCombo; outside, the call is reported and does nothing. (since 0.1)
+void ComboGroupHeader(const char* group);
 
 struct ComboItemOptions
 {
@@ -411,6 +462,7 @@ struct TransferListOptions
     const char* errorText = nullptr;   // null uses Strings::loadFailed
     float width = 0.0f;                // units; 0 fills; in a Compact width the lists stack
     bool readOnly = false;
+    bool matchDetail = false;          // the filters also match ChoiceItem::detail, ranked below the labels (since 0.1)
 };
 
 // Two lists with move buttons between them: items whose `inTarget` entry is false are in the
@@ -438,6 +490,7 @@ struct SearchableChecklistOptions
     bool readOnly = false;
     const char* error = nullptr;
     const char* helpText = nullptr;
+    bool matchDetail = false;          // the filter also matches ChoiceItem::detail, ranked below the labels (since 0.1)
 };
 
 // An inline checklist for long lists: a filter field (fuzzy matched), a select-all row for the

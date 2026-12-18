@@ -139,6 +139,8 @@ bool MultiDropdownImpl(const char* label, std::span<bool> checked, const interna
         list.emptyText = options.emptyText;
         list.errorText = options.errorText;
         list.searchable = options.searchable;
+        list.matchDetail = options.matchDetailAndGroup;
+        list.matchGroup = options.matchDetailAndGroup;
         list.multi = true;
         list.checked = checked;
         list.selectAllRow = options.selectAllRow;

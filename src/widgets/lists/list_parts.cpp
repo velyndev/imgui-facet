@@ -64,6 +64,8 @@ struct ListsFieldState
 struct ListsPopupState
 {
     ListsRows rows;
+    ListsRows unfiltered;  // scratch: the rows without the filter, counted when the items change while filtering
+    int fullRows = 0;      // the number of rows without the filter
     int highlight = -1;
     char query[kListsQueryCapacity] = {};
     int builtCount = -1;
@@ -203,6 +205,7 @@ void BuildListsRows(ListsRows* out, const ListsSource& source, const ListsRowsDe
     out->matches.resize(0);
     const bool filtering = !IsBlank(desc.query);
     const std::string_view query = filtering ? std::string_view(desc.query) : std::string_view();
+    bool secondary = false;  // an item was kept by its detail or group text
     for (int i = 0; i < source.count; ++i)
     {
         // A missing entry of `exclude` counts as false.
@@ -211,23 +214,74 @@ void BuildListsRows(ListsRows* out, const ListsSource& source, const ListsRowsDe
         ChoiceItem item;
         if (!source.Get(i, &item))
             continue;
-        int score = 0;
+        ListsMatch kept;
+        kept.index = i;
         if (filtering)
         {
             const char* end = ImGui::FindRenderedTextEnd(item.label);
             const FuzzyMatch match = FuzzyScore(query, std::string_view(item.label, static_cast<size_t>(end - item.label)));
-            if (!match.matched)
-                continue;
-            score = match.score;
+            if (match.matched)
+            {
+                kept.score = match.score;
+            }
+            else
+            {
+                // The detail and group texts rank below every label match (tier 1), by the better
+                // of their scores.
+                bool matched = false;
+                const char* const others[] = {desc.matchDetail ? item.detail : nullptr,
+                                              desc.matchGroup ? item.group : nullptr};
+                for (const char* other : others)
+                {
+                    if (IsBlank(other))
+                        continue;
+                    const FuzzyMatch otherMatch = FuzzyScore(query, other);
+                    if (otherMatch.matched && (!matched || otherMatch.score > kept.score))
+                        kept.score = otherMatch.score;
+                    matched = matched || otherMatch.matched;
+                }
+                if (!matched)
+                    continue;
+                kept.tier = 1;
+                secondary = true;
+            }
         }
-        out->matches.push_back({i, score});
+        out->matches.push_back(kept);
     }
-    // Best first while filtering an ungrouped list; equal scores keep the item order. std::sort with
-    // the index as the tie-break needs no buffer, unlike a stable sort.
+    // Best first while filtering an ungrouped list, label matches before the others; equal scores
+    // keep the item order. std::sort with the index as the tie-break needs no buffer, unlike a
+    // stable sort.
     if (filtering && !desc.groups)
-        std::sort(out->matches.begin(), out->matches.end(), [](const FuzzyResult& a, const FuzzyResult& b) {
+        std::sort(out->matches.begin(), out->matches.end(), [](const ListsMatch& a, const ListsMatch& b) {
+            if (a.tier != b.tier)
+                return a.tier < b.tier;
             return a.score != b.score ? a.score > b.score : a.index < b.index;
         });
+    // A grouped list keeps the item order, so each match stays under its header; inside each run of
+    // equal group text the label matches come first.
+    if (secondary && desc.groups)
+    {
+        char runGroup[kGroupCompareSize] = {};
+        int run = -1;
+        for (ListsMatch& match : out->matches)
+        {
+            ChoiceItem item;
+            source.Get(match.index, &item);
+            char group[kGroupCompareSize];
+            CopyGroup(group, item.group);
+            if (run < 0 || std::strcmp(group, runGroup) != 0)
+            {
+                ++run;
+                std::memcpy(runGroup, group, sizeof(runGroup));
+            }
+            match.run = run;
+        }
+        std::sort(out->matches.begin(), out->matches.end(), [](const ListsMatch& a, const ListsMatch& b) {
+            if (a.run != b.run)
+                return a.run < b.run;
+            return a.tier != b.tier ? a.tier < b.tier : a.index < b.index;
+        });
+    }
     if (desc.selectAll && out->matches.Size > 0)
         out->rows.push_back(kListsSelectAllRow);
 
@@ -237,7 +291,7 @@ void BuildListsRows(ListsRows* out, const ListsSource& source, const ListsRowsDe
     const int passes = desc.first.empty() ? 1 : 2;
     for (int pass = 0; pass < passes; ++pass)
     {
-        for (const FuzzyResult& match : out->matches)
+        for (const ListsMatch& match : out->matches)
         {
             if (passes == 2 && ListsFlag(desc.first, match.index) != (pass == 0))
                 continue;
@@ -348,6 +402,35 @@ bool DrawListsRowContent(const ImRect& content, const ItemState& item, const Cho
     }
 
     PushPillLabelStyle(ControlTextStyle(size), look.selected);
+    const char* label = entry.label != nullptr ? entry.label : "";
+    const char* end = ImGui::FindRenderedTextEnd(label);
+    const float textY = CenteredTextY(content.Min.y, content.GetHeight());
+    // The match stands out by contrast: matched letters in label on a neutral wash, the rest of the
+    // text in labelSecondary (still 4.5:1). The label shows the match when it has one; a row kept by
+    // its detail shows it there instead, and its label stays plain.
+    const bool querying = look.query != nullptr && !IsBlank(look.query) && !disabled;
+    TextRange labelRanges[kFuzzyMaxRanges];
+    const FuzzyMatch labelMatch =
+        querying ? FuzzyScore(look.query, std::string_view(label, static_cast<size_t>(end - label)), labelRanges)
+                 : FuzzyMatch();
+    const HighlightStyle style{.text = ToU32(c.labelSecondary),
+                               .matchText = ToU32(c.label),
+                               .matchBackground = ToU32(c.fill[1]),
+                               .rounding = Px(theme.radii.element) * 0.5f,
+                               .padding = 0.0f};
+    // Draws `shown` at `pos` with the ranges of `match` that lie in its visible part: a cut text ends
+    // in the ellipsis, and no range reaches into it.
+    const auto drawMatched = [&](ImVec2 pos, const FittedText& shown, const FuzzyMatch& match, TextRange* ranges) {
+        int count = std::min(match.rangeCount, kFuzzyMaxRanges);
+        const int kept = static_cast<int>(std::strlen(shown.text)) - (shown.truncated ? 3 : 0);
+        for (int i = 0; i < count; ++i)
+            ranges[i].end = std::min(ranges[i].end, std::max(kept, 0));
+        while (count > 0 && ranges[count - 1].begin >= ranges[count - 1].end)
+            --count;
+        DrawHighlightedText(drawList, ImGui::GetFont(), ImGui::GetFontSize(), pos, shown.text, nullptr,
+                            std::span<const TextRange>(ranges, static_cast<size_t>(count)), style);
+    };
+
     float right = content.Max.x;
     if (entry.detail != nullptr && entry.detail[0] != '\0')
     {
@@ -355,41 +438,24 @@ bool DrawListsRowContent(const ImRect& content, const ItemState& item, const Cho
         const FittedText detail = FitText(entry.detail, nullptr, room);
         if (detail.text[0] != '\0')
         {
-            drawList->AddText(ImVec2(right - detail.width, CenteredTextY(content.Min.y, content.GetHeight())),
-                              ToU32(ControlSecondaryColor(disabled)), detail.text);
+            const ImVec2 pos(right - detail.width, textY);
+            TextRange detailRanges[kFuzzyMaxRanges];
+            const FuzzyMatch detailMatch = querying && look.matchDetail && !labelMatch.matched
+                                               ? FuzzyScore(look.query, entry.detail, detailRanges)
+                                               : FuzzyMatch();
+            if (detailMatch.matched)
+                drawMatched(pos, detail, detailMatch, detailRanges);
+            else
+                drawList->AddText(pos, ToU32(ControlSecondaryColor(disabled)), detail.text);
             right -= detail.width + gap;
         }
     }
-    const char* label = entry.label != nullptr ? entry.label : "";
-    const char* end = ImGui::FindRenderedTextEnd(label);
     const FittedText shown = FitText(label, end, std::max(0.0f, right - x));
-    const ImVec2 pos(x, CenteredTextY(content.Min.y, content.GetHeight()));
-    const ImU32 color = ToU32(ControlLabelColor(disabled));
-    if (look.query != nullptr && !IsBlank(look.query) && !disabled)
-    {
-        // The match stands out by contrast: matched letters in label on a neutral wash, the rest of
-        // the label in labelSecondary (still 4.5:1).
-        TextRange ranges[kFuzzyMaxRanges];
-        const FuzzyMatch match = FuzzyScore(look.query, std::string_view(label, static_cast<size_t>(end - label)), ranges);
-        int count = std::min(match.rangeCount, kFuzzyMaxRanges);
-        // A cut label ends in the ellipsis: no range reaches into it.
-        const int kept = static_cast<int>(std::strlen(shown.text)) - (shown.truncated ? 3 : 0);
-        for (int i = 0; i < count; ++i)
-            ranges[i].end = std::min(ranges[i].end, std::max(kept, 0));
-        while (count > 0 && ranges[count - 1].begin >= ranges[count - 1].end)
-            --count;
-        const HighlightStyle style{.text = ToU32(c.labelSecondary),
-                                   .matchText = ToU32(c.label),
-                                   .matchBackground = ToU32(c.fill[1]),
-                                   .rounding = Px(theme.radii.element) * 0.5f,
-                                   .padding = 0.0f};
-        DrawHighlightedText(drawList, ImGui::GetFont(), ImGui::GetFontSize(), pos, shown.text, nullptr,
-                            std::span<const TextRange>(ranges, static_cast<size_t>(count)), style);
-    }
+    const ImVec2 pos(x, textY);
+    if (labelMatch.matched)
+        drawMatched(pos, shown, labelMatch, labelRanges);
     else
-    {
-        drawList->AddText(pos, color, shown.text);
-    }
+        drawList->AddText(pos, ToU32(ControlLabelColor(disabled)), shown.text);
     PopTextStyle();
     return shown.truncated;
 }
@@ -621,6 +687,33 @@ void EndListsBox(ImGuiID id, const ListsBoxLayout& layout, const ListsBoxDesc& d
     FinishWidgetGroup(id);
 }
 
+// ---- The filter field of an open list -----------------------------------------------------------
+
+ListsFilterResult ListsFilterField(ImGuiID level, char* query, std::size_t capacity, ControlSize size, float width,
+                                   bool focus, bool input)
+{
+    ListsFilterResult result;
+    ImGuiWindow* window = GImGui->CurrentWindow;
+    const Theme& theme = T();
+    const ImGuiID fieldId = window->GetID("##facet.filter");
+    if (focus && input)
+        TextFieldRequestFocus(fieldId, TextFieldFocus::SelectAll);
+    TextFieldParams params;
+    params.placeholder = GetStrings().search;
+    params.icon = Icon("search");
+    params.completionPopup = level;
+    params.size = size;
+    params.width = width / Px(1.0f);
+    params.frameless = true;
+    const TextFieldResult field = TextFieldBehavior("##facet.filter", query, capacity, params);
+    result.edited = field.edited;
+    result.active = field.active;
+    const float y = window->DC.CursorPos.y - ImGui::GetStyle().ItemSpacing.y * 0.5f;
+    HairlineH(window->DrawList, field.frame.Min.x, field.frame.Min.x + width, y, ToU32(theme.colors.separator));
+    result.escape = input && field.active && ImGui::IsKeyPressed(ImGuiKey_Escape, ImGuiInputFlags_None, level);
+    return result;
+}
+
 // ---- The open list ----------------------------------------------------------------------------
 
 ListsPopupResult ListsPopupList(const ListsPopupDesc& desc)
@@ -642,21 +735,10 @@ ListsPopupResult ListsPopupList(const ListsPopupDesc& desc)
     bool filterChanged = false;
     if (desc.searchable)
     {
-        const ImGuiID fieldId = window->GetID("##facet.filter");
-        if (desc.opened && input)
-            TextFieldRequestFocus(fieldId, TextFieldFocus::SelectAll);
-        TextFieldParams params;
-        params.placeholder = GetStrings().search;
-        params.icon = Icon("search");
-        params.completionPopup = desc.level;
-        params.size = desc.size;
-        params.width = contentWidth / Px(1.0f);
-        params.frameless = true;
-        const TextFieldResult field = TextFieldBehavior("##facet.filter", state.query, sizeof(state.query), params);
+        const ListsFilterResult field = ListsFilterField(desc.level, state.query, sizeof(state.query), desc.size,
+                                                         contentWidth, desc.opened, input);
         filterChanged = field.edited;
-        const float y = window->DC.CursorPos.y - ImGui::GetStyle().ItemSpacing.y * 0.5f;
-        HairlineH(window->DrawList, field.frame.Min.x, field.frame.Min.x + contentWidth, y, ToU32(theme.colors.separator));
-        if (input && field.active && ImGui::IsKeyPressed(ImGuiKey_Escape, ImGuiInputFlags_None, desc.level))
+        if (field.escape)
             result.close = true;
     }
 
@@ -668,7 +750,21 @@ ListsPopupResult ListsPopupList(const ListsPopupDesc& desc)
         rowsDesc.query = desc.searchable ? state.query : nullptr;
         rowsDesc.groups = true;
         rowsDesc.selectAll = desc.multi && desc.selectAllRow;
+        rowsDesc.matchDetail = desc.matchDetail;
+        rowsDesc.matchGroup = desc.matchGroup;
         BuildListsRows(&state.rows, desc.source, rowsDesc);
+        // The height follows the rows without the filter (see below); while a filter is set they
+        // are counted again only when the items change.
+        if (IsBlank(rowsDesc.query))
+        {
+            state.fullRows = state.rows.Count();
+        }
+        else if (!state.built || state.builtCount != desc.source.count)
+        {
+            rowsDesc.query = nullptr;
+            BuildListsRows(&state.unfiltered, desc.source, rowsDesc);
+            state.fullRows = state.unfiltered.Count();
+        }
         int highlight = filterChanged ? -1 : state.rows.RowOf(desc.chosen);
         if (highlight < 0)
             highlight = FirstEnabledRow(desc.source, state.rows);
@@ -697,9 +793,13 @@ ListsPopupResult ListsPopupList(const ListsPopupDesc& desc)
     if (tabCloses)
         result.close = true;
 
+    // The list is as tall as its rows without the filter, at most maxRows: typing never changes the
+    // height of the level, so the filter field and the rows stay where they are (a level above its
+    // field would otherwise move its top with every key), and no frame shows the level at the
+    // height of the rows before.
     const float rowHeight = ListRowHeight(desc.size);
     const int maxRows = desc.maxVisibleRows > 0 ? desc.maxVisibleRows : theme.list.popupRows;
-    const int visibleRows = std::clamp(state.rows.Count(), 1, std::max(1, maxRows));
+    const int visibleRows = std::clamp(state.fullRows, 1, std::max(1, maxRows));
     ListViewDesc view;
     view.rowCount = state.rows.Count();
     view.size = desc.size;
@@ -754,6 +854,7 @@ ListsPopupResult ListsPopupList(const ListsPopupDesc& desc)
                 desc.source.Get(value, &item);
                 ListsRowLook look;
                 look.query = query;
+                look.matchDetail = desc.matchDetail;
                 look.readOnly = desc.readOnly;
                 if (desc.multi)
                 {

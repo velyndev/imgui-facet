@@ -136,6 +136,8 @@ bool DropdownImpl(const char* label, int* index, const internal::ListsSource& so
         list.emptyText = options.emptyText;
         list.errorText = options.errorText;
         list.searchable = options.searchable;
+        list.matchDetail = options.matchDetailAndGroup;
+        list.matchGroup = options.matchDetailAndGroup;
         list.chosen = hasChoice ? *index : -1;
         list.readOnly = readOnly;
         list.opened = openNow;

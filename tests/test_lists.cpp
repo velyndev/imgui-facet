@@ -5,6 +5,7 @@
 // (the popup host answers only there), so the ui code of a test records them in a PopupProbe.
 
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <span>
@@ -73,6 +74,54 @@ struct PopupProbe
         return ImVec2(rect.GetCenter().x, rect.Min.y + pad + height * (static_cast<float>(row) + 0.5f));
     }
 };
+
+// Motion off for the frame-by-frame checks: popups appear at once and fills do not tween, so two
+// frames differ only when something moved or changed. Restores the light theme.
+struct ListsMotionOff
+{
+    ListsMotionOff()
+    {
+        facet::SetFollowSystemMotion(false);
+        facet::Theme theme = facet::Theme::Light();
+        theme.motion.reduceMotion = true;
+        facet::SetTheme(theme, false);
+    }
+    ~ListsMotionOff() { facet::SetTheme(facet::Theme::Light(), false); }
+    ListsMotionOff(const ListsMotionOff&) = delete;
+    ListsMotionOff& operator=(const ListsMotionOff&) = delete;
+};
+
+// After a change whose frame has just run, runs `more` frames and returns the first of all these
+// frames (counted from the frames in `earlier`, then the frame of the change) whose picture differs
+// from the last one, or -1 when every frame drew the settled picture. Keys are released before the
+// check: a held key repeats, and a held Enter shows the pressed look of the field.
+int FirstUnsettledFrame(facet::test::Session& session, int more = 12, std::vector<std::uint64_t> earlier = {})
+{
+    std::vector<std::uint64_t> seen = std::move(earlier);
+    seen.push_back(session.FrameHash());
+    for (int i = 0; i < more; ++i)
+    {
+        session.Frame();
+        seen.push_back(session.FrameHash());
+    }
+    for (int i = 0; i < static_cast<int>(seen.size()); ++i)
+        if (seen[static_cast<std::size_t>(i)] != seen.back())
+            return i;
+    return -1;
+}
+
+// Whether popup level `level` was drawn in the latest frame. Dear ImGui hides a popup window on the
+// frame it opens again, while it measures it, so the first frame of an opening draws no list.
+bool LevelDrawn(ImGuiID level)
+{
+    char name[32];
+    std::snprintf(name, sizeof(name), "##Popup_%08x", level);  // Dear ImGui's popup window
+    const ImGuiWindow* window = ImGui::FindWindowByName(name);
+    return window != nullptr && window->Active && !window->Hidden;
+}
+
+// A place for the pointer where no widget of these tests is.
+constexpr ImVec2 kPointerAway{790.0f, 590.0f};
 
 // Generated labels for the getter overloads: "Option <n>", formatted into one static buffer.
 bool NumberedOption(void*, int index, facet::ChoiceItem* out)
@@ -278,6 +327,184 @@ TEST_CASE("A searchable dropdown filters with the fuzzy matcher and Enter takes 
     session.Frames(2);
     CHECK(popup.open);
     CHECK(popup.query.empty());
+}
+
+TEST_CASE("A searchable dropdown draws its settled picture from the frame it opens and the frame its filter changes")
+{
+    ListsMotionOff motion;
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    int index = 1;
+    PopupProbe popup;
+    session.SetUi([&] {
+        facet::Dropdown("Fruit", &index, kFruit, {.searchable = true});
+        session.Track("fruit");
+        popup.Record("Fruit");
+    });
+    session.Frame();
+    // Open once by click so the level has been measured, close with Escape (the focus stays on the
+    // field), and move the pointer away.
+    session.Click(session.ItemCenter("fruit"));
+    session.Frames(2);
+    session.KeyPress(ImGuiKey_Escape);
+    session.MouseMove(kPointerAway);
+    session.Frames(2);
+    REQUIRE_FALSE(popup.open);
+
+    // Down opens the list. Its frame draws no list yet (see LevelDrawn); from the next frame on
+    // every frame draws the settled picture. (Enter would open it too, but Dear ImGui then shows the
+    // field hovered for NAV_ACTIVATE_HIGHLIGHT_TIMER, 0.1 seconds, as after any key activation.)
+    session.KeyDown(ImGuiKey_DownArrow);
+    CHECK_FALSE(LevelDrawn(popup.level));
+    session.KeyUp(ImGuiKey_DownArrow);
+    CHECK(LevelDrawn(popup.level));
+    CHECK(FirstUnsettledFrame(session) == -1);
+    REQUIRE(popup.open);
+    session.Frames(2);
+    for (const char* typed : {"e", "l", "d"})
+    {
+        CAPTURE(typed);
+        session.Type(typed);
+        CHECK(FirstUnsettledFrame(session) == -1);
+    }
+    session.KeyDown(ImGuiKey_Backspace);
+    const std::uint64_t erased = session.FrameHash();
+    session.KeyUp(ImGuiKey_Backspace);
+    CHECK(FirstUnsettledFrame(session, 12, {erased}) == -1);
+}
+
+namespace
+{
+
+// Accounts with a login as their detail, in two groups.
+const facet::ChoiceItem kAccounts[] = {
+    {.label = "Account 1", .detail = "login-k1", .group = "Team North"},
+    {.label = "Kestrel", .detail = "login-z2", .group = "Team North"},
+    {.label = "Account 3", .detail = "login-z3", .group = "Team South"},
+    {.label = "Account 4", .detail = "login-z4", .group = "Team South"},
+};
+
+// The display rows of `items` for `query`: item indices, and -1 - index for a header.
+std::vector<int> RowsFor(std::span<const facet::ChoiceItem> items, const char* query, bool groups, bool detail,
+                         bool group)
+{
+    fi::ListsRows rows;
+    fi::ListsRowsDesc desc;
+    desc.query = query;
+    desc.groups = groups;
+    desc.matchDetail = detail;
+    desc.matchGroup = group;
+    fi::BuildListsRows(&rows, fi::ListsSourceOf(items), desc);
+    return std::vector<int>(rows.rows.begin(), rows.rows.end());
+}
+
+} // namespace
+
+TEST_CASE("The list filter matches detail and group text only when asked, ranked below label matches")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    // "k" matches the label "Kestrel" and the detail "login-k1" of Account 1.
+    CHECK(RowsFor(kAccounts, "k", false, false, false) == std::vector<int>{1});
+    CHECK(RowsFor(kAccounts, "k", false, true, false) == std::vector<int>{1, 0});
+    // With headers the item order and the headers stay; inside a run the label match comes first.
+    CHECK(RowsFor(kAccounts, "k", true, false, false) == std::vector<int>{-2, 1});
+    CHECK(RowsFor(kAccounts, "k", true, true, true) == std::vector<int>{-2, 1, 0});
+    // A group name keeps every item of the group, under its header.
+    CHECK(RowsFor(kAccounts, "south", true, false, false).empty());
+    CHECK(RowsFor(kAccounts, "south", true, false, true) == std::vector<int>{-3, 2, 3});
+    // The detail alone does not match the group, and the group alone does not match the detail.
+    CHECK(RowsFor(kAccounts, "south", true, true, false).empty());
+    CHECK(RowsFor(kAccounts, "z3", true, false, true).empty());
+    CHECK(RowsFor(kAccounts, "z3", true, true, false) == std::vector<int>{-3, 2});
+    // Without a query every item shows, as before.
+    CHECK(RowsFor(kAccounts, "", true, true, true) == std::vector<int>{-1, 0, 1, -3, 2, 3});
+}
+
+TEST_CASE("A searchable dropdown finds an item by its detail or group only with matchDetailAndGroup")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    int plain = -1;
+    int wide = -1;
+    PopupProbe plainPopup;
+    PopupProbe widePopup;
+    session.SetUi([&] {
+        facet::Dropdown("Plain", &plain, kAccounts, {.searchable = true});
+        session.Track("plain");
+        plainPopup.Record("Plain");
+        facet::Dropdown("Wide", &wide, kAccounts, {.searchable = true, .matchDetailAndGroup = true});
+        session.Track("wide");
+        widePopup.Record("Wide");
+    });
+    session.Frame();
+    // By default the login matches nothing, and Enter chooses nothing.
+    session.Click(session.ItemCenter("plain"));
+    session.Frames(2);
+    REQUIRE(plainPopup.open);
+    session.Type("z3");
+    session.Frame();
+    session.KeyPress(ImGuiKey_Enter);
+    CHECK(plain == -1);
+    session.KeyPress(ImGuiKey_Escape);
+    REQUIRE_FALSE(plainPopup.open);
+
+    // With the option the login finds Account 3.
+    session.Click(session.ItemCenter("wide"));
+    session.Frames(2);
+    REQUIRE(widePopup.open);
+    session.Type("z3");
+    session.Frame();
+    session.KeyPress(ImGuiKey_Enter);
+    CHECK(wide == 2);
+    CHECK_FALSE(widePopup.open);
+    // A group name keeps the group; the first of its items is active.
+    session.Click(session.ItemCenter("wide"));
+    session.Frames(2);
+    session.Type("south");
+    session.Frame();
+    session.KeyPress(ImGuiKey_DownArrow);
+    session.KeyPress(ImGuiKey_Enter);
+    CHECK(wide == 3);
+    // A label match still ranks first: "k" puts Kestrel before Account 1 (found by its login).
+    session.Click(session.ItemCenter("wide"));
+    session.Frames(2);
+    session.Type("k");
+    session.Frame();
+    session.KeyPress(ImGuiKey_Enter);
+    CHECK(wide == 1);
+}
+
+TEST_CASE("A dropdown matching details draws its settled picture from the frame the filter changes")
+{
+    ListsMotionOff motion;
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    int index = 0;
+    PopupProbe popup;
+    session.SetUi([&] {
+        facet::Dropdown("Accounts", &index, kAccounts, {.searchable = true, .matchDetailAndGroup = true});
+        session.Track("accounts");
+        popup.Record("Accounts");
+    });
+    session.Frame();
+    session.Click(session.ItemCenter("accounts"));
+    session.MouseMove(kPointerAway);
+    session.Frames(3);
+    REQUIRE(popup.open);
+    // "k" (a label and a detail match), "login" (details only), "north" (a group), "x" (nothing),
+    // and back: rows, headers and the empty state come and go.
+    for (const char* typed : {"k", "login", "north", "x"})
+    {
+        CAPTURE(typed);
+        session.KeyPress(ImGuiKey_A | ImGuiMod_Ctrl);
+        session.Type(typed);
+        CHECK(FirstUnsettledFrame(session) == -1);
+    }
+    session.KeyDown(ImGuiKey_Backspace);
+    const std::uint64_t erased = session.FrameHash();
+    session.KeyUp(ImGuiKey_Backspace);
+    CHECK(FirstUnsettledFrame(session, 12, {erased}) == -1);
 }
 
 TEST_CASE("A read-only or disabled dropdown does not open and never writes")
@@ -1086,6 +1313,359 @@ TEST_CASE("A combo item outside a combo is reported and returns false")
     CHECK(reported == 1);
 }
 
+namespace
+{
+
+// Whether `text` contains `part`, ignoring ASCII case; an empty part is in every text.
+bool ContainsText(const char* text, const char* part)
+{
+    return part[0] == '\0' || ImStristr(text, nullptr, part, nullptr) != nullptr;
+}
+
+// A combo over kAccounts with a group header before each group. The rows kept are those whose
+// label or detail contains the filter text (ComboFilterText, "" unless searchable). Tracks
+// "account<i>" per row and records the filter text. Returns the item chosen, -1 for none.
+struct AccountCombo
+{
+    int current = 0;
+    std::string filter;
+    bool outsideEmpty = false;  // ComboFilterText outside the combo was ""
+
+    void Ui(facet::test::Session& session, const char* label, const facet::ComboOptions& options)
+    {
+        if (facet::BeginCombo(label, current >= 0 ? kAccounts[current].label : nullptr, options))
+        {
+            filter = facet::ComboFilterText();
+            const char* group = nullptr;
+            for (int i = 0; i < static_cast<int>(std::size(kAccounts)); ++i)
+            {
+                const facet::ChoiceItem& item = kAccounts[i];
+                if (!ContainsText(item.label, filter.c_str()) && !ContainsText(item.detail, filter.c_str()))
+                    continue;
+                if (group == nullptr || std::strcmp(group, item.group) != 0)
+                {
+                    group = item.group;
+                    facet::ComboGroupHeader(group);
+                }
+                ImGui::PushID(i);
+                if (facet::ComboItem(item.label, i == current, {.detail = item.detail}))
+                    current = i;
+                session.Track("account" + std::to_string(i));
+                ImGui::PopID();
+            }
+            facet::EndCombo();
+        }
+        outsideEmpty = std::strcmp(facet::ComboFilterText(), "") == 0;
+    }
+};
+
+} // namespace
+
+TEST_CASE("Combo group headers take a row of the list height, cannot be chosen, and the arrows skip them")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    AccountCombo combo;
+    PopupProbe popup;
+    session.SetUi([&] {
+        combo.Ui(session, "Account", {});
+        session.Track("account");
+        popup.Record("Account");
+    });
+    session.Frame();
+    session.Click(session.ItemCenter("account"));
+    session.Frames(2);
+    REQUIRE(popup.open);
+    CHECK(combo.filter.empty());
+    // Six rows (two headers, four accounts) at most popupRows tall.
+    const float row = fi::ListRowHeight(facet::ControlSize::Regular);
+    CHECK(popup.rect.GetHeight() >= row * 6.0f);
+    CHECK(popup.rect.GetHeight() < row * 7.0f);
+    CHECK(session.ItemRect("account0").GetCenter().y == doctest::Approx(popup.Row(1).y));
+    CHECK(session.ItemRect("account2").GetCenter().y == doctest::Approx(popup.Row(4).y));
+    // A click on a header chooses nothing and keeps the list open.
+    session.Click(popup.Row(3));
+    CHECK(popup.open);
+    CHECK(combo.current == 0);
+    // The keys: the list opened on Account 1; Down to Kestrel, Down past the header to Account 3.
+    session.KeyPress(ImGuiKey_DownArrow);
+    session.KeyPress(ImGuiKey_DownArrow);
+    session.KeyPress(ImGuiKey_Enter);
+    CHECK(combo.current == 2);
+    CHECK_FALSE(popup.open);
+}
+
+TEST_CASE("A searchable combo filters with the field above its rows; the arrows move the active row and Enter chooses")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    AccountCombo combo;
+    PopupProbe popup;
+    session.SetUi([&] {
+        combo.Ui(session, "Account", {.searchable = true});
+        session.Track("account");
+        popup.Record("Account");
+    });
+    session.Frame();
+    session.Click(session.ItemCenter("account"));
+    session.Frames(2);
+    REQUIRE(popup.open);
+    // The field has the keyboard: typing filters. "z" keeps Kestrel, Account 3 and Account 4 by their
+    // logins; the active row is the first of them.
+    session.Type("z");
+    session.Frame();
+    CHECK(combo.filter == "z");
+    CHECK(session.ItemRect("account0").GetWidth() == 0.0f);
+    session.KeyPress(ImGuiKey_DownArrow);  // past the header of Team South
+    session.KeyPress(ImGuiKey_Enter);
+    CHECK(combo.current == 2);
+    CHECK_FALSE(popup.open);
+    CHECK(ImGui::GetFocusID() == session.ItemId("account"));
+
+    // It opens again with an empty filter on the selected row; Up passes the header, Tab chooses.
+    session.KeyPress(ImGuiKey_Enter);
+    session.Frames(2);
+    REQUIRE(popup.open);
+    CHECK(combo.filter.empty());
+    session.KeyPress(ImGuiKey_UpArrow);
+    session.KeyPress(ImGuiKey_Tab);
+    CHECK(combo.current == 1);
+    CHECK_FALSE(popup.open);
+
+    // A text without matches shows no row: Enter chooses nothing, Escape closes.
+    session.KeyPress(ImGuiKey_Enter);
+    session.Frames(2);
+    session.Type("q");
+    session.Frame();
+    session.KeyPress(ImGuiKey_Enter);
+    CHECK(popup.open);
+    CHECK(combo.current == 1);
+    session.KeyPress(ImGuiKey_Escape);
+    CHECK_FALSE(popup.open);
+    CHECK(combo.current == 1);
+    CHECK(ImGui::GetFocusID() == session.ItemId("account"));
+
+    // The pointer moving over a row makes it the active row; a click chooses it.
+    session.Click(session.ItemCenter("account"));
+    session.Frames(2);
+    session.MouseMove(session.ItemCenter("account3"));
+    session.KeyPress(ImGuiKey_Enter);
+    CHECK(combo.current == 3);
+    CHECK(combo.outsideEmpty);
+}
+
+TEST_CASE("A searchable combo keeps its height while filtering, and its field does not scroll with the rows")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    AccountCombo combo;
+    PopupProbe popup;
+    session.SetUi([&] {
+        combo.Ui(session, "Account", {.maxVisibleRows = 3, .searchable = true});
+        session.Track("account");
+        popup.Record("Account");
+    });
+    session.Frame();
+    session.Click(session.ItemCenter("account"));
+    session.Frames(2);
+    REQUIRE(popup.open);
+    const ImRect opened = popup.rect;
+    // The field takes a control height above the first row.
+    const float row = fi::ListRowHeight(facet::ControlSize::Regular);
+    CHECK(session.ItemRect("account0").Min.y - opened.Min.y >= facet::ControlHeight(facet::ControlSize::Regular));
+    CHECK(opened.GetHeight() < facet::ControlHeight(facet::ControlSize::Regular) + row * 4.0f + 1.0f);
+    for (const char* typed : {"z", "4"})
+    {
+        session.Type(typed);
+        session.Frame();
+        CHECK(popup.rect.Min.y == doctest::Approx(opened.Min.y));
+        CHECK(popup.rect.GetHeight() == doctest::Approx(opened.GetHeight()));
+    }
+    session.KeyPress(ImGuiKey_Backspace);
+    session.KeyPress(ImGuiKey_Backspace);
+    CHECK(combo.filter.empty());
+
+    // The wheel scrolls the rows under the field; the list and the field stay, and typing goes on.
+    const float before = session.ItemRect("account1").Min.y;
+    session.Wheel(session.ItemCenter("account1"), -2.0f);
+    session.Frames(30);
+    CHECK(session.ItemRect("account1").Min.y < before);
+    CHECK(popup.rect.Min.y == doctest::Approx(opened.Min.y));
+    CHECK(popup.rect.GetHeight() == doctest::Approx(opened.GetHeight()));
+    session.Type("k");
+    session.Frame();
+    CHECK(combo.filter == "k");
+}
+
+TEST_CASE("A combo with headers or a filter draws its settled picture from the frame it opens and each change")
+{
+    ListsMotionOff motion;
+    for (const bool searchable : {false, true})
+    {
+        CAPTURE(searchable);
+        facet::test::Session session;
+        REQUIRE(session.Ready());
+        AccountCombo combo;
+        PopupProbe popup;
+        session.SetUi([&] {
+            combo.Ui(session, "Account", {.searchable = searchable});
+            session.Track("account");
+            popup.Record("Account");
+        });
+        session.Frame();
+        // Open once by click so the list has been measured, close it with Escape (the focus stays on
+        // the field), and move the pointer away.
+        session.Click(session.ItemCenter("account"));
+        session.Frames(2);
+        session.KeyPress(ImGuiKey_Escape);
+        session.MouseMove(kPointerAway);
+        session.Frames(2);
+        REQUIRE_FALSE(popup.open);
+
+        // Down opens the list. Its frame draws no list yet (see LevelDrawn); from the next frame on
+        // every frame draws the settled picture. (Enter would open it too, but Dear ImGui then shows the
+        // field hovered for NAV_ACTIVATE_HIGHLIGHT_TIMER, 0.1 seconds, as after any key activation.)
+        session.KeyDown(ImGuiKey_DownArrow);
+        CHECK_FALSE(LevelDrawn(popup.level));
+        session.KeyUp(ImGuiKey_DownArrow);
+        CHECK(LevelDrawn(popup.level));
+        CHECK(FirstUnsettledFrame(session) == -1);
+        REQUIRE(popup.open);
+        session.Frames(2);
+        if (!searchable)
+            continue;
+        // Rows and headers go and come back: "z" drops Account 1, "z4" also the Team North header,
+        // "q" every row (the empty state), then back to "z".
+        for (const char* typed : {"z", "4", "q"})
+        {
+            CAPTURE(std::string(typed));
+            session.Type(typed);
+            CHECK(FirstUnsettledFrame(session) == -1);
+        }
+        for (int i = 0; i < 2; ++i)
+        {
+            CAPTURE(i);
+            session.KeyDown(ImGuiKey_Backspace);
+            const std::uint64_t erased = session.FrameHash();
+            session.KeyUp(ImGuiKey_Backspace);
+            CHECK(FirstUnsettledFrame(session, 12, {erased}) == -1);
+        }
+    }
+}
+
+TEST_CASE("A scrolled searchable combo shows the new rows from the top on the frame its filter changes")
+{
+    ListsMotionOff motion;
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    AccountCombo combo;
+    PopupProbe popup;
+    session.SetUi([&] {
+        combo.Ui(session, "Account", {.maxVisibleRows = 3, .searchable = true});
+        session.Track("account");
+        popup.Record("Account");
+    });
+    session.Frame();
+    session.Click(session.ItemCenter("account"));
+    session.Frames(2);
+    REQUIRE(popup.open);
+    // The first row under the first header, before any scrolling.
+    const float top = session.ItemRect("account0").Min.y;
+    session.Wheel(session.ItemCenter("account1"), -3.0f);
+    session.MouseMove(kPointerAway);
+    session.Frames(10);
+    REQUIRE(session.ItemRect("account0").Min.y < top);
+    // With "z", Kestrel is the first row under the first header, at the top from the frame of the key.
+    session.Type("z");
+    CHECK(session.ItemRect("account1").Min.y == doctest::Approx(top));
+    // The scrollbar follows the rows in that frame, and the frame the area lays out at its full
+    // width on trial is not shown: every frame from the key on draws the settled picture.
+    CHECK(FirstUnsettledFrame(session) == -1);
+    CHECK(session.ItemRect("account1").Min.y == doctest::Approx(top));
+}
+
+TEST_CASE("A combo's own content stands above the rows and does not scroll with them")
+{
+    ListsMotionOff motion;
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    struct Top
+    {
+        facet::test::Session* session = nullptr;
+        int presses = 0;
+        float available = 0.0f;
+        int calls = 0;
+    };
+    Top top;
+    top.session = &session;
+    AccountCombo combo;
+    PopupProbe popup;
+    session.SetUi([&] {
+        facet::ComboOptions options;
+        options.maxVisibleRows = 3;
+        options.top = [](void* user) {
+            Top& state = *static_cast<Top*>(user);
+            ++state.calls;
+            state.available = ImGui::GetContentRegionAvail().x;
+            if (facet::Button("Add an account", {.width = facet::kFill}))
+                ++state.presses;
+            state.session->Track("top");
+        };
+        options.topUser = &top;
+        combo.Ui(session, "Account", options);
+        session.Track("account");
+        popup.Record("Account");
+    });
+    session.Frame();
+    // The content is drawn only while the list is open.
+    CHECK(top.calls == 0);
+    session.Click(session.ItemCenter("account"));
+    session.Frames(3);
+    REQUIRE(popup.open);
+    const ImRect button = session.ItemRect("top");
+    const ImRect first = session.ItemRect("account0");
+    // In the list, above the first row, as wide as the rows.
+    CHECK(button.Min.y >= popup.rect.Min.y);
+    CHECK(button.Max.y <= first.Min.y);
+    CHECK(button.GetWidth() == doctest::Approx(top.available));
+    // As wide as the list: the rows lie inside it, between the area's padding and its gutter.
+    CHECK(button.Min.x <= first.Min.x);
+    CHECK(button.Max.x >= first.Max.x);
+    CHECK(button.Max.x <= popup.rect.Max.x);
+    CHECK(popup.rect.Max.y >= first.Max.y);
+
+    // The wheel scrolls the rows under it; the content stays.
+    session.Wheel(session.ItemCenter("account1"), -2.0f);
+    session.MouseMove(kPointerAway);
+    session.Frames(30);
+    CHECK(session.ItemRect("account1").Min.y < first.Max.y);
+    CHECK(session.ItemRect("top").Min.y == doctest::Approx(button.Min.y));
+    CHECK(FirstUnsettledFrame(session, 6) == -1);
+
+    // Its items work like any other, and the list stays open.
+    session.Click(session.ItemCenter("top"));
+    session.Frames(2);
+    CHECK(top.presses == 1);
+    CHECK(popup.open);
+}
+
+TEST_CASE("A combo group header outside a combo is reported, and the filter text there is empty")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    int reported = 0;
+    std::string text = "unset";
+    session.SetUi([&] {
+        const int before = facet::internal::UsageErrorCount();
+        facet::ComboGroupHeader("Stray");
+        reported = facet::internal::UsageErrorCount() - before;
+        text = facet::ComboFilterText();
+    });
+    session.Frame();
+    CHECK(reported == 1);
+    CHECK(text.empty());
+}
+
 // ---- TreeView -------------------------------------------------------------------------------------
 
 namespace
@@ -1809,4 +2389,42 @@ TEST_CASE("A list box shows its chosen row the first time it is drawn")
     session.Click(BoxRowCenter(session.ItemRect("long"), 5, 2));
     CHECK(index > 4990);
     CHECK(index < 5010);
+}
+
+TEST_CASE("A multi dropdown and a searchable checklist also match the detail when asked")
+{
+    facet::test::Session session;
+    REQUIRE(session.Ready());
+    bool multi[4] = {};
+    bool checks[4] = {};
+    PopupProbe popup;
+    session.SetUi([&] {
+        facet::MultiDropdown("Multi", multi, kAccounts, {.searchable = true, .matchDetailAndGroup = true});
+        session.Track("multi");
+        popup.Record("Multi");
+        facet::SearchableChecklist("Checks", checks, kAccounts, {.visibleRows = 6, .matchDetail = true});
+        session.Track("checks");
+    });
+    session.Frame();
+    session.Click(session.ItemCenter("multi"));
+    session.Frames(2);
+    REQUIRE(popup.open);
+    session.Type("z4");
+    session.Frame();
+    session.KeyPress(ImGuiKey_Enter);
+    CHECK(multi[3]);
+    CHECK_FALSE(multi[0]);
+    session.KeyPress(ImGuiKey_Escape);
+
+    // The checklist: the filter field sits between the label line and the frame. With the login
+    // typed, the select-all row checks the one item it matched.
+    const ImRect rect = session.ItemRect("checks");
+    session.Click(ImVec2(rect.GetCenter().x, BoxRowCenter(rect, 6, 0).y - fi::ListRowHeight(facet::ControlSize::Regular)));
+    session.Type("z2");
+    session.Frame();
+    session.Click(BoxRowCenter(rect, 6, 0));
+    CHECK(checks[1]);
+    CHECK_FALSE(checks[0]);
+    CHECK_FALSE(checks[2]);
+    CHECK_FALSE(checks[3]);
 }

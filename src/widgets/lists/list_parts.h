@@ -13,6 +13,7 @@
 //     ListViewDesc desc{.rowCount = rows.Count(), .entry = &ListsEntry, .user = &entries};
 //     ... ListViewRow(i) ... DrawListsRow(row, item, {.query = query}, size) ...
 
+#include <cstddef>
 #include <span>
 
 #include <imgui.h>
@@ -53,12 +54,21 @@ inline constexpr int kListsQueryCapacity = 128;
 // The display row value of the select-all row of a multi-select list.
 inline constexpr int kListsSelectAllRow = -0x7FFFFFFF;
 
+// One item the filter kept, with what ranks it.
+struct ListsMatch
+{
+    int index = 0;  // the item
+    int score = 0;  // the fuzzy score of the text that matched
+    int tier = 0;   // 0: the label matched; 1: only the detail or the group text did
+    int run = 0;    // grouped lists: the run of equal group text the item belongs to, in item order
+};
+
 // What a list shows, row by row: items, the group header before a run of items with equal group
 // text, and an optional select-all row.
 struct ListsRows
 {
     ImVector<int> rows;              // an item index, -1 - index for the header before item `index`, or kListsSelectAllRow
-    ImVector<FuzzyResult> matches;   // scratch of the filter, kept so a rebuild does not allocate again
+    ImVector<ListsMatch> matches;    // scratch of the filter, kept so a rebuild does not allocate again
 
     int Count() const { return rows.Size; }
     bool IsHeader(int row) const { return row >= 0 && row < rows.Size && rows[row] < 0 && rows[row] != kListsSelectAllRow; }
@@ -78,11 +88,16 @@ struct ListsRowsDesc
     std::span<const bool> exclude = {};  // missing entries count as false
     bool excludeValue = true;
     std::span<const bool> first = {};    // items whose entry is true come before the others (checkedFirst)
+    bool matchDetail = false;     // the query also matches ChoiceItem::detail
+    bool matchGroup = false;      // the query also matches ChoiceItem::group
 };
 
 // Builds the rows of `source`: every item that is not skipped, in item order, with a header before
 // each run of equal group text. A query keeps the fuzzy matches; without groups they are ordered
-// best first, with groups they keep the item order so each match stays under its header. The
+// best first, with groups they keep the item order so each match stays under its header. With
+// matchDetail or matchGroup, an item whose label does not match is kept when its detail or group
+// text does, and ranks below every label match: after them without groups, after the label
+// matches of its run of equal group text with groups (so the headers stay as they are). The
 // matched counts and scratch are reused, so a rebuild allocates only when the list grows.
 void BuildListsRows(ListsRows* out, const ListsSource& source, const ListsRowsDesc& desc);
 
@@ -108,6 +123,9 @@ struct ListsRowLook
     bool selected = false;        // the label in the semibold pill style (and the check glyph in the slot)
     bool readOnly = false;        // the checkbox shows the read-only look
     const char* query = nullptr;  // the characters the query matches are highlighted
+    // With a query: when the label does not match, the characters the query matches in the detail
+    // are highlighted instead (a row kept by ListsRowsDesc::matchDetail).
+    bool matchDetail = false;
 };
 
 // The side of a check slot, checkbox or row icon for rows of `size`, in pixels.
@@ -213,6 +231,23 @@ ListsBoxLayout BeginListsBox(const char* label, const ListsBoxDesc& desc);
 // item `id` covers the whole widget.
 void EndListsBox(ImGuiID id, const ListsBoxLayout& layout, const ListsBoxDesc& desc);
 
+// ---- The filter field of an open list ------------------------------------------------------------
+
+struct ListsFilterResult
+{
+    bool edited = false;  // the text was written this frame
+    bool active = false;  // the field has the keyboard
+    bool escape = false;  // Escape was pressed in the field: the list asks to close
+};
+
+// The frameless filter field at the top of an open list (searchable Dropdown, MultiDropdown and
+// BeginCombo), `width` pixels wide, with the separator hairline under it. The field gives the list
+// keys to `level` while it has the keyboard (TextFieldParams::completionPopup), so a list view or the
+// combo rows read them with that owner. `focus`: the list opened on this frame, the field takes the
+// keyboard in this call. `input` false (a capture) reads no keys.
+ListsFilterResult ListsFilterField(ImGuiID level, char* query, std::size_t capacity, ControlSize size, float width,
+                                   bool focus, bool input);
+
 // ---- The open list of Dropdown and MultiDropdown --------------------------------------------------
 
 struct ListsPopupDesc
@@ -233,6 +268,8 @@ struct ListsPopupDesc
     bool readOnly = false;
     bool opened = false;               // the level opened on this frame: reveal the chosen row, read no keys
     bool forced = false;               // a capture shows the level: read no input
+    bool matchDetail = false;          // searchable: the filter also matches ChoiceItem::detail
+    bool matchGroup = false;           // searchable: the filter also matches ChoiceItem::group
 };
 
 struct ListsPopupResult

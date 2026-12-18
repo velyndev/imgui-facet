@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <facet/facet.h>
 
@@ -35,6 +37,7 @@ enum CaptureState
     kFocused,
     kMultiOpen,
     kComboOpen,
+    kComboSearch,
     kReorderDrag,
     kListFocused,
     kTree,
@@ -51,6 +54,15 @@ const facet::ChoiceItem kOptions[] = {
 };
 
 const char* const kLabels[] = {"Option 1", "Option 2", "Option 3", "Option 4"};
+
+// Entries whose detail is a code and whose group is a team, for the search over details and groups.
+const facet::ChoiceItem kAccounts[] = {
+    {.label = "Account 1", .detail = "user-101", .group = "Group 1"},
+    {.label = "Account 2", .detail = "user-102", .group = "Group 1"},
+    {.label = "Account 3", .detail = "user-203", .group = "Group 2"},
+    {.label = "Account 4", .detail = "user-204", .group = "Group 2"},
+    {.label = "Account 5", .detail = "user-205", .group = "Group 2"},
+};
 
 const facet::CheckTreeItem kCheckTree[] = {
     {.label = "Group 1", .icon = facet::Icon("folder")},
@@ -84,6 +96,7 @@ struct ListsState
     int sized[3] = {0, 1, 2};
     int states[4] = {1, 1, -1, 2};
     int narrow = 2;
+    int accounts = 0;
     int writes = 0;
 
     // ListBox and SelectableList
@@ -98,6 +111,7 @@ struct ListsState
 
     // The extended widgets below.
     int combo = 0;
+    int comboSearch = 0;
     bool checklist[kChecklistCount] = {};
     bool checklistFirst[5] = {false, false, true, false, false};
     bool transfer[5] = {false, true, false, false, false};
@@ -176,6 +190,12 @@ void DropdownSection(facet::demo::PageCtx& ctx, ListsState& s)
     if (ctx.capture && ctx.captureState == kDropdownSearch)
         ctx.RevealInCapture(0.25f);
 
+    if (facet::Dropdown("Detail and group", &s.accounts, kAccounts,
+                        {.searchable = true, .width = DemoWidth(320.0f), .helpText = "Try 203 or group 2",
+                         .matchDetailAndGroup = true}))
+        ++s.writes;
+    ctx.Probe("lists.dropdown.accounts");
+
     LabeledRow("Sizes");
     {
         const facet::ControlSize sizes[] = {facet::ControlSize::Small, facet::ControlSize::Regular,
@@ -206,8 +226,8 @@ void DropdownSection(facet::demo::PageCtx& ctx, ListsState& s)
     LabeledRow("Narrow");
     facet::Dropdown("##narrow", &s.narrow, kOptions, {.width = DemoWidth(96.0f)});
 
-    Note("Chosen: %s, %s, Option %d. Choices made on this page: %d.", OptionName(s.dropdown), kLabels[s.plain],
-         s.searchable + 1, s.writes);
+    Note("Chosen: %s, %s, Option %d, Account %d. Choices made on this page: %d.", OptionName(s.dropdown),
+         kLabels[s.plain], s.searchable + 1, s.accounts + 1, s.writes);
 }
 
 // Two widgets side by side while the content is wide enough, one under the other otherwise.
@@ -322,7 +342,9 @@ void ComboSection(facet::demo::PageCtx& ctx, ListsState& s)
 {
     SectionHeader("Combo with custom rows");
     Paragraph("The caller submits the rows. The list takes the keyboard focus on the chosen row; the arrows move, "
-              "Enter or a click chooses, Escape closes. Rows wrapped in a disabled block are shown but refused.");
+              "Enter or a click chooses, Escape closes. Rows wrapped in a disabled block are shown but refused. "
+              "The second combo adds group headers and a filter field that stays above the rows: typing filters, "
+              "the arrows move the active row past the headers, Enter or Tab chooses.");
     if (ctx.capture && ctx.captureState == kComboOpen)
         ctx.ForceNextItemState(ForcedItemState::Open);
     if (facet::BeginCombo("Custom rows", kOptions[s.combo].label, {.icon = kOptions[s.combo].icon, .width = DemoWidth(320.0f)}))
@@ -346,6 +368,41 @@ void ComboSection(facet::demo::PageCtx& ctx, ListsState& s)
     ProbePopup(ctx, "lists.combo.popup");
     if (ctx.capture && ctx.captureState == kComboOpen)
         ctx.RevealInCapture(0.25f);
+    // Group headers and the filter field: the rows are filtered here, on the label and the detail.
+    if (ctx.capture && ctx.captureState == kComboSearch)
+        ctx.ForceNextItemState(ForcedItemState::Open);
+    if (facet::BeginCombo("Grouped and searchable", kOptions[s.comboSearch].label,
+                          {.icon = kOptions[s.comboSearch].icon, .width = DemoWidth(320.0f), .searchable = true}))
+    {
+        const char* filter = facet::ComboFilterText();
+        const char* group = nullptr;
+        for (int i = 0; i < static_cast<int>(std::size(kOptions)); ++i)
+        {
+            const facet::ChoiceItem& item = kOptions[i];
+            const bool matches = filter[0] == '\0' || ImStristr(item.label, nullptr, filter, nullptr) != nullptr ||
+                                 (item.detail != nullptr && ImStristr(item.detail, nullptr, filter, nullptr) != nullptr);
+            if (!matches)
+                continue;
+            if (group == nullptr || std::strcmp(group, item.group) != 0)
+            {
+                group = item.group;
+                facet::ComboGroupHeader(group);
+            }
+            ImGui::PushID(i);
+            ImGui::BeginDisabled(item.disabled);
+            if (facet::ComboItem(item.label, s.comboSearch == i, {.icon = item.icon, .detail = item.detail}))
+            {
+                s.comboSearch = i;
+                ++s.writes;
+            }
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        }
+        facet::EndCombo();
+    }
+    ctx.Probe("lists.combo.search");
+    if (ctx.capture && ctx.captureState == kComboSearch)
+        ctx.RevealInCapture(0.25f);
     LabeledRow("Read-only");
     {
         facet::ComboScope combo("##comboreadonly", kLabels[1], {.width = DemoWidth(200.0f), .readOnly = true});
@@ -357,7 +414,7 @@ void ComboSection(facet::demo::PageCtx& ctx, ListsState& s)
             for (int i = 0; i < 4; ++i)
                 facet::ComboItem(kLabels[i], false);
     }
-    Note("Combo choice: %s.", OptionName(s.combo));
+    Note("Combo choices: %s, %s.", OptionName(s.combo), OptionName(s.comboSearch));
 }
 
 void ChecklistSection(facet::demo::PageCtx& ctx, ListsState& s)
@@ -589,7 +646,8 @@ void CheckboxTreeSection(facet::demo::PageCtx& ctx, ListsState& s)
 } // namespace
 
 FACET_DEMO_PAGE("lists", "Lists", "Widgets", 60, "default", "dropdown-open", "dropdown-search", "focused",
-                 "multi-open", "combo-open", "reorder-drag", "list-focused", "tree", "checks", "transfer")
+                 "multi-open", "combo-open", "combo-search", "reorder-drag", "list-focused", "tree", "checks",
+                 "transfer")
 {
     facet::demo::PageHeader("Lists",
                             "Dropdowns, combo boxes, list boxes, selectable and reorderable lists, tree views, "
@@ -616,6 +674,7 @@ FACET_DEMO_SELFTEST("lists")
         s.dropdown = 0;
         s.plain = 1;
         s.searchable = 4999;
+        s.accounts = 0;
         s.writes = 0;
         s.states[0] = 1;
         s.listBox = 1;  // its row is in view at the list's first scroll position
@@ -665,6 +724,22 @@ FACET_DEMO_SELFTEST("lists")
     test.Wait(2);
     test.KeyPress(ImGuiKey_Enter);
     test.ExpectNear("the filter finds Option 7777", [] { return State().searchable; }, 7776.0, 0.0);
+
+    // Detail and group search: a code shown as the detail, then a group name, find their entries.
+    test.Click("lists.dropdown.accounts");
+    test.Wait(2);
+    test.Type("203");
+    test.Wait(2);
+    test.KeyPress(ImGuiKey_Enter);
+    test.ExpectNear("the detail user-203 finds Account 3", [] { return State().accounts; }, 2.0, 0.0);
+    test.Click("lists.dropdown.accounts");
+    test.Wait(2);
+    test.Type("group 1");
+    test.Wait(2);
+    test.KeyPress(ImGuiKey_DownArrow);
+    test.KeyPress(ImGuiKey_Enter);
+    test.ExpectNear("the group name keeps Group 1; Down and Enter take its second entry",
+                    [] { return State().accounts; }, 1.0, 0.0);
 
     // Disabled: no list, no choice.
     test.Click("lists.dropdown.disabled");
@@ -778,6 +853,37 @@ FACET_DEMO_SELFTEST("lists")
     test.ExpectNear("Enter opens on the chosen row; Down passes the disabled row, Enter chooses Option 5",
                     [] { return State().combo; }, 4.0, 0.0);
     test.ExpectFocused("lists.combo");
+
+    // Grouped and searchable combo. Rows: Group 1, Option 1, Option 2, Group 2, Option 3, Option 4
+    // (disabled), Option 5. The filter field has the keyboard while the list is open.
+    test.Do([] { State().comboSearch = 0; });
+    test.Click("lists.combo.search");
+    test.Wait(2);
+    test.Type("5");
+    test.Wait(2);
+    test.KeyPress(ImGuiKey_Enter);
+    test.ExpectNear("typing 5 leaves Option 5, Enter chooses it", [] { return State().comboSearch; }, 4.0, 0.0);
+    test.ExpectFocused("lists.combo.search");
+    test.KeyPress(ImGuiKey_Enter);
+    test.Wait(2);
+    test.KeyPress(ImGuiKey_UpArrow);
+    test.KeyPress(ImGuiKey_Enter);
+    test.ExpectNear("Up from Option 5 passes the disabled row to Option 3", [] { return State().comboSearch; },
+                    2.0, 0.0);
+    test.KeyPress(ImGuiKey_Enter);
+    test.Wait(2);
+    test.KeyPress(ImGuiKey_UpArrow);
+    test.KeyPress(ImGuiKey_UpArrow);
+    test.KeyPress(ImGuiKey_Tab);
+    test.ExpectNear("Up twice passes the header of Group 2, Tab chooses Option 1", [] { return State().comboSearch; },
+                    0.0, 0.0);
+    test.KeyPress(ImGuiKey_Enter);
+    test.Wait(2);
+    test.Type("detail");
+    test.Wait(2);
+    test.KeyPress(ImGuiKey_Escape);
+    test.ExpectNear("Escape closes without choosing", [] { return State().comboSearch; }, 0.0, 0.0);
+    test.ExpectFocused("lists.combo.search");
 
     // TreeView. Ids: Group 1 = 1, Option 1 = 11, Option 2 = 12, Option 5 = 3.
     test.Do([] {

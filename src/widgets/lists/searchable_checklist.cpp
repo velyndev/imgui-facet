@@ -96,6 +96,7 @@ bool SearchableChecklistImpl(const char* label, std::span<bool> checked, const i
         ListsRowsDesc rowsDesc;
         rowsDesc.query = state.query;
         rowsDesc.groups = false;
+        rowsDesc.matchDetail = options.matchDetail;
         rowsDesc.selectAll = options.selectAllRow;
         if (options.checkedFirst)
             rowsDesc.first = checked;
@@ -140,6 +141,7 @@ bool SearchableChecklistImpl(const char* label, std::span<bool> checked, const i
                     look.check = ListsFlag(checked, value) ? CheckState::On : CheckState::Off;
                     look.readOnly = readOnly;
                     look.query = state.query;
+                    look.matchDetail = options.matchDetail;
                     DrawListsRow(row, item, look, ControlSize::Inherit);
                 }
                 if (row.item.pressed && !readOnly && !row.disabled)

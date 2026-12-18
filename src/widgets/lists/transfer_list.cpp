@@ -140,6 +140,7 @@ SideResult DrawSide(ImGuiID listId, TransferSide& side, const SideDesc& sideDesc
     ListsRowsDesc rowsDesc;
     rowsDesc.query = side.query;
     rowsDesc.groups = false;
+    rowsDesc.matchDetail = options.matchDetail;
     rowsDesc.useExclude = true;
     rowsDesc.exclude = inTarget;
     rowsDesc.excludeValue = sideDesc.index == 0;
@@ -176,6 +177,7 @@ SideResult DrawSide(ImGuiID listId, TransferSide& side, const SideDesc& sideDesc
                 ListsRowLook look;
                 look.selected = row.selected;
                 look.query = side.query;
+                look.matchDetail = options.matchDetail;
                 DrawListsRow(row, entry, look, ControlSize::Inherit);
                 if (!readOnly && !row.disabled)
                 {

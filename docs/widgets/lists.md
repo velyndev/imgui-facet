@@ -50,7 +50,14 @@ height of the list.
   fuzzy matched on their visible label and ordered best first (a grouped list keeps its order under
   its headers); the matched letters are highlighted. The arrows, Enter and Tab still operate the
   rows; Escape closes the list and the focus goes back to the field. The filter starts empty on
-  every opening.
+  every opening. While a filter is set the list keeps the height of its unfiltered rows, so the
+  filter field and the rows never move as the matches change.
+- **Detail and group search** (`matchDetailAndGroup`, off by default): the filter also keeps an item
+  whose label does not match when its detail or its group text does, so an account can be found by
+  the login shown as its detail and a group name keeps every item of the group. These items rank
+  below the label matches: after them in a list without groups, after the label matches of their
+  group in a grouped list, so every item stays under its header. A row kept by its detail
+  highlights the matched letters there and shows its label plain.
 - **Rows:** a check mark slot that shows the chosen item, the icon, the label and the detail at the
   end in labelSecondary. `ChoiceItem::group` adds a header row before each run of equal group text.
   Disabled items are shown in labelTertiary and cannot be chosen.
@@ -87,7 +94,8 @@ bool MultiDropdown(const char* label, std::span<bool> checked, std::span<const c
 ```
 
 A field whose list has a checkbox per row and stays open while items are toggled. It shares the
-field, the opening keys, the placement, the group headers, the filter and the states with Dropdown.
+field, the opening keys, the placement, the group headers, the filter (with `matchDetailAndGroup`)
+and the states with Dropdown.
 
 - **Field:** the checked labels, comma separated and cut with an ellipsis (`summary` List), or
   `Strings::selectedCount` with the number of checked items (`summary` Count); the placeholder
@@ -106,12 +114,14 @@ field, the opening keys, the placement, the group headers, the filter and the st
 
 Status: ready.
 
-### BeginCombo, ComboItem, EndCombo
+### BeginCombo, ComboItem, ComboGroupHeader, EndCombo
 
 ```cpp
 [[nodiscard]] bool BeginCombo(const char* label, const char* preview, const ComboOptions& options = {});
 void EndCombo();
 bool ComboItem(const char* label, bool selected, const ComboItemOptions& options = {});
+void ComboGroupHeader(const char* group);
+const char* ComboFilterText();
 class ComboScope;
 ```
 
@@ -132,14 +142,37 @@ in labelSecondary), the chevron, the message line, the width rule and the three 
   may be submitted between the rows. The row look is the Dropdown's: fill[2] under the pointer, the
   accentSubtle fill on the selected row, and the focus ring inside the row after keyboard input
   only.
-- **Height:** as tall as the rows submitted while the list was last open, at most `maxVisibleRows`
-  rows (`list.popupRows` by default); more rows scroll. The first opening uses the maximum.
-- **Calls out of place:** ComboItem outside BeginCombo / EndCombo is reported and returns false; an
-  EndCombo without its BeginCombo is reported and does nothing; a BeginCombo left open is reported
-  by `facet::EndFrame`.
+- **Group headers:** ComboGroupHeader draws a header row in the look of the Dropdown group headers
+  (Footnote, labelSecondary). It takes one row of the list height, but it is not an item: no hover,
+  no click, and the arrows pass over it.
+- **Height:** as tall as the ComboItem and ComboGroupHeader rows submitted while the list was last
+  open, at most `maxVisibleRows` rows (`list.popupRows` by default); more rows scroll. Other widgets
+  submitted as rows scroll with them but do not count. The first opening uses the maximum; when an
+  opening finds a different number of rows, the list stays hidden for one more frame and shows at
+  its real height.
+- **Searchable** (`searchable`): the filter field of a searchable Dropdown sits above the rows, in the
+  list itself, so it never scrolls with them. It takes the keyboard when the list opens and starts
+  empty each time. The caller reads its text with `ComboFilterText()` between BeginCombo and EndCombo
+  and submits only the rows that match, with any matching it likes; ComboItem highlights the letters
+  of the text that its label (else its detail) fuzzy matches. While the field has the keyboard,
+  typing goes to it and Up, Down, Page Up and Page Down move the active row over the ComboItems
+  (past disabled rows and headers), drawn with the fill[2] row fill; it starts on the selected row
+  and goes to the first row whenever the text changes, and the rows then start from the top. Enter
+  or Tab chooses the active row, Escape closes the list. The pointer moving over a row makes it the
+  active row. The list keeps the height of its unfiltered rows while it is open, and shows
+  `Strings::noResults` when no ComboItem is left.
+- **Content of your own above the rows** (`top`, `topUser`): BeginCombo calls `top(topUser)` while
+  the list is open, after the filter field and before the rows. What it submits stands in the list
+  above the rows, at the list's width, and does not scroll with them: a search field of your own, a row
+  of filter chips, a button that adds an entry. Its items take clicks and the keyboard focus like
+  any other. The list is as tall as that content and the rows together; keep the content's height
+  while the list is open, because a window takes a new height one frame after its content.
+- **Calls out of place:** ComboItem and ComboGroupHeader outside BeginCombo / EndCombo are reported
+  (ComboItem returns false); ComboFilterText there returns ""; an EndCombo without its BeginCombo is
+  reported and does nothing; a BeginCombo left open is reported by `facet::EndFrame`.
 
-State kept under the id: the row count of the last opening; the list's scroll position under its
-popup level.
+State kept under the id: the row count of the last opening and, when searchable, the filter text,
+the active row and the unfiltered row count; the list's scroll position under its popup level.
 
 Status: ready.
 
@@ -347,7 +380,8 @@ list, the others in the target list. Default width: the available width; the lis
 with the buttons between them, and stack (source, a row of buttons, target) in a Compact width.
 
 - **Each list:** the title above it (`sourceTitle`, `targetTitle`), a filter field when
-  `searchable` (fuzzy matched, the matched letters highlighted), and the frame of SelectableList
+  `searchable` (fuzzy matched, the matched letters highlighted; with `matchDetail` also on the detail,
+  after the label matches), and the frame of SelectableList
   with `visibleRows` rows and its multiple selection (click, Ctrl and Shift click, Shift with the
   arrows, Ctrl+A, Escape). There is no box selection: a drag that starts on a row carries the row.
   The selection and filter text of both lists are kept under the id.
@@ -390,7 +424,9 @@ width.
 - **Rows:** a checkbox per item, the icon, the label (the letters the filter matches are
   highlighted) and the detail. One row per item; `ChoiceItem::group` is not shown here.
 - **Filter:** fuzzy matched on the visible label, best first; without a match the frame shows
-  `emptyText` or `Strings::noResults`. The filter text is kept under the id.
+  `emptyText` or `Strings::noResults`. With `matchDetail` an item whose detail matches is kept too,
+  after the label matches, with the match highlighted in its detail. The filter text is kept under
+  the id.
 - **Select-all row** (`selectAllRow`, on by default): checks every shown enabled item, or clears
   them when all were checked; its checkbox shows On, Off or Mixed for the shown items.
 - **checkedFirst:** checked items are listed before the others. The order is rebuilt while the
@@ -438,6 +474,51 @@ if (facet::BeginCombo("Profile", profiles[current].name, {.icon = facet::Icon("u
     }
     facet::EndCombo();
 }
+```
+
+A searchable combo with group headers. The caller filters its own rows with the text of the field
+above them; the headers and the rows count toward the list height:
+
+```cpp
+if (facet::BeginCombo("Account", accounts[current].name, {.searchable = true}))
+{
+    const char* filter = facet::ComboFilterText();
+    const char* group = nullptr;
+    for (int i = 0; i < accountCount; ++i)
+    {
+        if (!Matches(accounts[i], filter))            // the app's own matching, on name and login
+            continue;
+        if (group == nullptr || std::strcmp(group, accounts[i].team) != 0)
+            facet::ComboGroupHeader(group = accounts[i].team);
+        ImGui::PushID(i);
+        if (facet::ComboItem(accounts[i].name, i == current, {.detail = accounts[i].login}))
+            current = i;
+        ImGui::PopID();
+    }
+    facet::EndCombo();
+}
+```
+
+A button above the rows that does not scroll with them:
+
+```cpp
+facet::ComboOptions options;
+options.top = [](void* user) {
+    if (facet::Button("Add an account", {.width = facet::kFill}))
+        static_cast<Accounts*>(user)->addRequested = true;
+};
+options.topUser = &accounts;
+if (facet::BeginCombo("Account", accounts.CurrentName(), options))
+{
+    // ... ComboItem rows ...
+    facet::EndCombo();
+}
+```
+
+The same accounts in a Dropdown, found by login or team name as well:
+
+```cpp
+facet::Dropdown("Account", &current, accountItems, {.searchable = true, .matchDetailAndGroup = true});
 ```
 
 A selectable list whose selection survives sorting: the storage keys entries by an id from the
